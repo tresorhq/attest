@@ -9,7 +9,13 @@ import {
   TRUST_BUNDLE_SCHEMA_V1,
 } from "../src/index.js";
 
-import { envelopeDict, MEASUREMENT_HEX, TAG_HEX, buildChain, buildSnpReport } from "./fixtures.js";
+import {
+  envelopeDict,
+  MEASUREMENT_HEX,
+  TAG_HEX,
+  buildChain,
+  buildSnpReport,
+} from "./fixtures.js";
 
 describe("parseEnvelope", () => {
   it("round-trips a well-formed envelope", async () => {
@@ -25,7 +31,9 @@ describe("parseEnvelope", () => {
     const report = buildSnpReport(chain);
     const raw = envelopeDict(chain, report);
     raw["tls_spki_sha256"] = (raw["tls_spki_sha256"] as string).toUpperCase();
-    raw["workload_identity_tag"] = (raw["workload_identity_tag"] as string).toUpperCase();
+    raw["workload_identity_tag"] = (
+      raw["workload_identity_tag"] as string
+    ).toUpperCase();
     const env = parseEnvelope(raw);
     expect(env.tlsSpkiSha256).toBe("11".repeat(32));
     expect(env.workloadIdentityTag).toBe("22".repeat(32));

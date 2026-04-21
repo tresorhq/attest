@@ -48,14 +48,18 @@ export interface TrustBundle {
 
 function asString(v: unknown, field: string): string {
   if (typeof v !== "string") {
-    throw new EnvelopeMalformedError(`field ${field}: expected string, got ${typeof v}`);
+    throw new EnvelopeMalformedError(
+      `field ${field}: expected string, got ${typeof v}`,
+    );
   }
   return v;
 }
 
 function asNumber(v: unknown, field: string): number {
   if (typeof v !== "number" || !Number.isFinite(v)) {
-    throw new EnvelopeMalformedError(`field ${field}: expected finite number, got ${typeof v}`);
+    throw new EnvelopeMalformedError(
+      `field ${field}: expected finite number, got ${typeof v}`,
+    );
   }
   return v;
 }
@@ -72,7 +76,10 @@ export function parseEnvelope(raw: unknown): Envelope {
       workload: asString(r["workload"], "workload"),
       snpReportB64: asString(r["snp_report_b64"], "snp_report_b64"),
       vcekChainPem: asString(r["vcek_chain_pem"], "vcek_chain_pem"),
-      tlsSpkiSha256: asString(r["tls_spki_sha256"], "tls_spki_sha256").toLowerCase(),
+      tlsSpkiSha256: asString(
+        r["tls_spki_sha256"],
+        "tls_spki_sha256",
+      ).toLowerCase(),
       workloadIdentityTag: asString(
         r["workload_identity_tag"],
         "workload_identity_tag",
@@ -86,7 +93,9 @@ export function parseEnvelope(raw: unknown): Envelope {
     throw new EnvelopeMalformedError(`envelope: ${(e as Error).message}`);
   }
   if (env.schema !== ENVELOPE_SCHEMA_V1) {
-    throw new SchemaMismatchError(`envelope schema ${env.schema} != ${ENVELOPE_SCHEMA_V1}`);
+    throw new SchemaMismatchError(
+      `envelope schema ${env.schema} != ${ENVELOPE_SCHEMA_V1}`,
+    );
   }
   return env;
 }
@@ -105,7 +114,9 @@ export function parseTrustBundle(raw: unknown): TrustBundle {
   const r = raw as Record<string, unknown>;
   const schema = r["schema"];
   if (typeof schema !== "string") {
-    throw new BundleMalformedError("trust bundle schema missing or not a string");
+    throw new BundleMalformedError(
+      "trust bundle schema missing or not a string",
+    );
   }
   if (schema !== TRUST_BUNDLE_SCHEMA_V1) {
     throw new SchemaMismatchError(
@@ -131,19 +142,21 @@ export function parseTrustBundle(raw: unknown): TrustBundle {
     workload: r["workload"] as string,
     issuedAt: parseRfc3339(r["issued_at"] as string),
     validUntil: parseRfc3339(r["valid_until"] as string),
-    allowedHwMeasurements: (r["allowed_hw_measurements"] as unknown[]).map((x) =>
-      String(x).toLowerCase(),
-    ),
-    allowedWorkloadIdentityTags: (r["allowed_workload_identity_tags"] as unknown[]).map(
+    allowedHwMeasurements: (r["allowed_hw_measurements"] as unknown[]).map(
       (x) => String(x).toLowerCase(),
     ),
+    allowedWorkloadIdentityTags: (
+      r["allowed_workload_identity_tags"] as unknown[]
+    ).map((x) => String(x).toLowerCase()),
     minTcb: {
       bootLoader: asNum(minTcbRaw["boot_loader"], "boot_loader"),
       snp: asNum(minTcbRaw["snp"], "snp"),
       microcode: asNum(minTcbRaw["microcode"], "microcode"),
     },
     amdRootCaPem:
-      typeof r["amd_root_ca_pem"] === "string" ? (r["amd_root_ca_pem"] as string) : "",
+      typeof r["amd_root_ca_pem"] === "string"
+        ? (r["amd_root_ca_pem"] as string)
+        : "",
     receiptJwks:
       typeof r["receipt_jwks"] === "object" && r["receipt_jwks"] !== null
         ? (r["receipt_jwks"] as Record<string, unknown>)

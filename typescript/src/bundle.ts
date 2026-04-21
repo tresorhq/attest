@@ -6,7 +6,11 @@
  * `crypto.verify` call and the structure is trivial.
  */
 
-import { type KeyObject, verify as cryptoVerify, sign as cryptoSign } from "node:crypto";
+import {
+  type KeyObject,
+  verify as cryptoVerify,
+  sign as cryptoSign,
+} from "node:crypto";
 
 import { parseTrustBundle, type TrustBundle } from "./envelope.js";
 import {
@@ -39,7 +43,9 @@ export function verifyBundle(
   try {
     header = JSON.parse(b64urlDecodeToString(headerB64));
   } catch (e) {
-    throw new BundleMalformedError(`JWS header is not JSON: ${(e as Error).message}`);
+    throw new BundleMalformedError(
+      `JWS header is not JSON: ${(e as Error).message}`,
+    );
   }
   if (
     header === null ||
@@ -64,7 +70,9 @@ export function verifyBundle(
   try {
     payload = JSON.parse(b64urlDecodeToString(payloadB64));
   } catch (e) {
-    throw new BundleMalformedError(`JWS payload is not JSON: ${(e as Error).message}`);
+    throw new BundleMalformedError(
+      `JWS payload is not JSON: ${(e as Error).message}`,
+    );
   }
 
   const bundle = parseTrustBundle(payload);
@@ -83,8 +91,13 @@ export function verifyBundle(
 }
 
 /** Test helper: produce a JWS compact serialisation of `payload`. */
-export function signBundle(payload: Record<string, unknown>, privateKey: KeyObject): string {
-  const headerB64 = b64urlEncode(Buffer.from(JSON.stringify({ alg: "EdDSA", typ: "JWT" })));
+export function signBundle(
+  payload: Record<string, unknown>,
+  privateKey: KeyObject,
+): string {
+  const headerB64 = b64urlEncode(
+    Buffer.from(JSON.stringify({ alg: "EdDSA", typ: "JWT" })),
+  );
   const payloadB64 = b64urlEncode(Buffer.from(canonicalJson(payload)));
   const signingInput = Buffer.from(`${headerB64}.${payloadB64}`, "ascii");
   const sig = cryptoSign(null, signingInput, privateKey);
@@ -97,7 +110,8 @@ function canonicalJson(v: unknown): string {
   if (Array.isArray(v)) return `[${v.map(canonicalJson).join(",")}]`;
   const keys = Object.keys(v as Record<string, unknown>).sort();
   const parts = keys.map(
-    (k) => `${JSON.stringify(k)}:${canonicalJson((v as Record<string, unknown>)[k])}`,
+    (k) =>
+      `${JSON.stringify(k)}:${canonicalJson((v as Record<string, unknown>)[k])}`,
   );
   return `{${parts.join(",")}}`;
 }

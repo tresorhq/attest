@@ -42,9 +42,9 @@ describe("verify (full §9.2)", () => {
     const bundle = buildBundle(chain);
     const env = parseEnvelope(envelopeDict(chain, report));
     const wrong = Buffer.alloc(32, 0xff);
-    expect(() => verify(env, bundle.jws, bundle.releaseRootPubKey, wrong)).toThrow(
-      SPKIMismatchError,
-    );
+    expect(() =>
+      verify(env, bundle.jws, bundle.releaseRootPubKey, wrong),
+    ).toThrow(SPKIMismatchError);
   });
 
   it("rejects measurement not allowlisted", async () => {
@@ -53,9 +53,9 @@ describe("verify (full §9.2)", () => {
     const bundle = buildBundle(chain); // allows MEASUREMENT_HEX, not "ff..."
     const raw = envelopeDict(chain, report);
     const env = parseEnvelope(raw);
-    expect(() => verify(env, bundle.jws, bundle.releaseRootPubKey, liveSpki())).toThrow(
-      MeasurementNotAllowedError,
-    );
+    expect(() =>
+      verify(env, bundle.jws, bundle.releaseRootPubKey, liveSpki()),
+    ).toThrow(MeasurementNotAllowedError);
   });
 
   it("rejects identity tag not allowlisted", async () => {
@@ -67,9 +67,9 @@ describe("verify (full §9.2)", () => {
     const raw = envelopeDict(chain, report);
     raw["workload_identity_tag"] = altTag;
     const env = parseEnvelope(raw);
-    expect(() => verify(env, bundle.jws, bundle.releaseRootPubKey, liveSpki())).toThrow(
-      IdentityTagNotAllowedError,
-    );
+    expect(() =>
+      verify(env, bundle.jws, bundle.releaseRootPubKey, liveSpki()),
+    ).toThrow(IdentityTagNotAllowedError);
   });
 
   it("rejects TCB below floor", async () => {
@@ -77,9 +77,9 @@ describe("verify (full §9.2)", () => {
     const report = buildSnpReport(chain, { snpTcb: 1 });
     const bundle = buildBundle(chain, { snpMin: 5 });
     const env = parseEnvelope(envelopeDict(chain, report));
-    expect(() => verify(env, bundle.jws, bundle.releaseRootPubKey, liveSpki())).toThrow(
-      TCBBelowFloorError,
-    );
+    expect(() =>
+      verify(env, bundle.jws, bundle.releaseRootPubKey, liveSpki()),
+    ).toThrow(TCBBelowFloorError);
   });
 
   it("rejects REPORT_DATA mismatch", async () => {
@@ -88,9 +88,9 @@ describe("verify (full §9.2)", () => {
     const report = buildSnpReport(chain, { spkiHex: "ee".repeat(32) });
     const bundle = buildBundle(chain);
     const env = parseEnvelope(envelopeDict(chain, report));
-    expect(() => verify(env, bundle.jws, bundle.releaseRootPubKey, liveSpki())).toThrow(
-      ReportDataMismatchError,
-    );
+    expect(() =>
+      verify(env, bundle.jws, bundle.releaseRootPubKey, liveSpki()),
+    ).toThrow(ReportDataMismatchError);
   });
 
   it("rejects chain signed by a different root", async () => {
@@ -100,9 +100,9 @@ describe("verify (full §9.2)", () => {
     // Bundle pins root B, envelope chain comes from chain A.
     const bundle = buildBundle(chainA, { amdRootCaPem: chainB.rootPem });
     const env = parseEnvelope(envelopeDict(chainA, report));
-    expect(() => verify(env, bundle.jws, bundle.releaseRootPubKey, liveSpki())).toThrow(
-      VCEKChainInvalidError,
-    );
+    expect(() =>
+      verify(env, bundle.jws, bundle.releaseRootPubKey, liveSpki()),
+    ).toThrow(VCEKChainInvalidError);
   });
 
   it("rejects empty AMD root", async () => {
@@ -110,9 +110,9 @@ describe("verify (full §9.2)", () => {
     const report = buildSnpReport(chain);
     const bundle = buildBundle(chain, { amdRootCaPem: "" });
     const env = parseEnvelope(envelopeDict(chain, report));
-    expect(() => verify(env, bundle.jws, bundle.releaseRootPubKey, liveSpki())).toThrow(
-      AMDRootMissingError,
-    );
+    expect(() =>
+      verify(env, bundle.jws, bundle.releaseRootPubKey, liveSpki()),
+    ).toThrow(AMDRootMissingError);
   });
 
   it("skipChainVerify bypasses chain + signature checks", async () => {

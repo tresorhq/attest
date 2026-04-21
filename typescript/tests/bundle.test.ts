@@ -11,7 +11,12 @@ import {
   verifyBundle,
 } from "../src/index.js";
 
-import { buildBundle, buildChain, MEASUREMENT_HEX, TAG_HEX } from "./fixtures.js";
+import {
+  buildBundle,
+  buildChain,
+  MEASUREMENT_HEX,
+  TAG_HEX,
+} from "./fixtures.js";
 
 describe("verifyBundle", () => {
   it("happy path", async () => {
@@ -43,22 +48,24 @@ describe("verifyBundle", () => {
   it("rejects bad segment count", async () => {
     const chain = await buildChain();
     const b = buildBundle(chain);
-    expect(() => verifyBundle("a.b", b.releaseRootPubKey)).toThrow(BundleMalformedError);
+    expect(() => verifyBundle("a.b", b.releaseRootPubKey)).toThrow(
+      BundleMalformedError,
+    );
   });
 
   it("rejects non-EdDSA alg", () => {
     const { publicKey, privateKey } = generateKeyPairSync("ed25519");
     // Manually craft a JWS with alg=HS256 in header.
-    const header = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString(
-      "base64url",
-    );
-    const payload = Buffer.from(JSON.stringify({ schema: "tresor.trust-bundle/v1" })).toString(
-      "base64url",
-    );
+    const header = Buffer.from(
+      JSON.stringify({ alg: "HS256", typ: "JWT" }),
+    ).toString("base64url");
+    const payload = Buffer.from(
+      JSON.stringify({ schema: "tresor.trust-bundle/v1" }),
+    ).toString("base64url");
     const sig = "AAAA";
-    expect(() => verifyBundle(`${header}.${payload}.${sig}`, publicKey)).toThrow(
-      BundleMalformedError,
-    );
+    expect(() =>
+      verifyBundle(`${header}.${payload}.${sig}`, publicKey),
+    ).toThrow(BundleMalformedError);
     void privateKey;
   });
 
@@ -70,9 +77,9 @@ describe("verifyBundle", () => {
     });
     // Reference time well past validUntil.
     const future = new Date(Date.now() + 365 * 86_400_000);
-    expect(() => verifyBundle(b.jws, b.releaseRootPubKey, { now: future })).toThrow(
-      BundleExpiredError,
-    );
+    expect(() =>
+      verifyBundle(b.jws, b.releaseRootPubKey, { now: future }),
+    ).toThrow(BundleExpiredError);
   });
 
   it("rejects wrong schema", () => {

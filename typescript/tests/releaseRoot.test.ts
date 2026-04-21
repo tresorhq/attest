@@ -14,11 +14,15 @@ describe("releaseRoot", () => {
   });
 
   it("rejects non-hex content", () => {
-    expect(() => parseReleaseRoot("not hex at all")).toThrow(BundleMalformedError);
+    expect(() => parseReleaseRoot("not hex at all")).toThrow(
+      BundleMalformedError,
+    );
   });
 
   it("rejects wrong length", () => {
-    expect(() => parseReleaseRoot("ab".repeat(16))).toThrow(BundleMalformedError);
+    expect(() => parseReleaseRoot("ab".repeat(16))).toThrow(
+      BundleMalformedError,
+    );
   });
 
   it("loads the bundled placeholder", () => {

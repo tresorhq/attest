@@ -24,7 +24,12 @@ interface FakeRoute {
 
 function fakeFetch(routes: Map<string, FakeRoute>): typeof fetch {
   return async (input: string | URL | Request): Promise<Response> => {
-    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    const url =
+      typeof input === "string"
+        ? input
+        : input instanceof URL
+          ? input.href
+          : input.url;
     const route = routes.get(url);
     if (!route) throw new Error(`unmocked URL: ${url}`);
     return new Response(route.body, {
@@ -45,7 +50,10 @@ describe("createAttestedFetch", () => {
     const routes = new Map<string, FakeRoute>([
       ["https://api.example.test/attestation", { body: JSON.stringify(env) }],
       [TRUST_BUNDLE_URL, { body: bundle.jws, contentType: "application/jose" }],
-      ["https://api.example.test/v1/ping", { body: JSON.stringify({ ok: true }) }],
+      [
+        "https://api.example.test/v1/ping",
+        { body: JSON.stringify({ ok: true }) },
+      ],
     ]);
 
     const f = createAttestedFetch({
@@ -67,8 +75,9 @@ describe("createAttestedFetch", () => {
 
   it("refuses non-HTTPS", async () => {
     const f = createAttestedFetch({
-      releaseRootPubKey: (await import("node:crypto")).generateKeyPairSync("ed25519")
-        .publicKey,
+      releaseRootPubKey: (await import("node:crypto")).generateKeyPairSync(
+        "ed25519",
+      ).publicKey,
       spkiExtractor: async () => new Uint8Array(32),
       fetchImpl: fakeFetch(new Map()),
     });

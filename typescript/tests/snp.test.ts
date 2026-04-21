@@ -18,9 +18,9 @@ describe("snp", () => {
     const chain = await buildChain();
     const report = buildSnpReport(chain);
     expect(snpMeasurement(report.raw)).toBe(MEASUREMENT_HEX);
-    expect(Buffer.from(snpReportData(report.raw)).slice(0, 32).toString("hex")).toBe(
-      Buffer.from(report.reportData32).toString("hex"),
-    );
+    expect(
+      Buffer.from(snpReportData(report.raw)).slice(0, 32).toString("hex"),
+    ).toBe(Buffer.from(report.reportData32).toString("hex"));
     const tcb = snpReportedTcb(report.raw);
     expect(tcb.bootLoader).toBe(1);
     expect(tcb.snp).toBe(5);
@@ -51,7 +51,9 @@ describe("snp", () => {
     const leaf = new X509Certificate(blocks[0]!);
     const tampered = Buffer.from(report.raw);
     tampered[0x90] ^= 0xff; // flip a measurement byte
-    expect(() => verifyReportSignature(tampered, leaf)).toThrow(SNPReportSignatureError);
+    expect(() => verifyReportSignature(tampered, leaf)).toThrow(
+      SNPReportSignatureError,
+    );
   });
 
   it("rejects verification with the wrong key", async () => {

@@ -21,7 +21,9 @@ import { signBundle } from "../src/bundle.js";
 import { encodeReportSignature } from "../src/snp.js";
 
 // Node 20+ exposes a Web Crypto-compatible `crypto.subtle`.
-x509.cryptoProvider.set(globalThis.crypto as unknown as Cryptorypto as unknown as Crypto);
+x509.cryptoProvider.set(
+  globalThis.crypto as unknown as Cryptorypto as unknown as Crypto,
+);
 
 export const SPKI_HEX = "11".repeat(32);
 export const TAG_HEX = "22".repeat(32);
@@ -209,8 +211,12 @@ export function buildBundle(
 ): SyntheticBundle {
   const { publicKey, privateKey } = generateKeyPairSync("ed25519");
   const now = new Date();
-  const issuedAt = new Date(now.getTime() + (opts.issuedOffsetMs ?? -5 * 60_000));
-  const validUntil = new Date(now.getTime() + (opts.validDays ?? 30) * 86_400_000);
+  const issuedAt = new Date(
+    now.getTime() + (opts.issuedOffsetMs ?? -5 * 60_000),
+  );
+  const validUntil = new Date(
+    now.getTime() + (opts.validDays ?? 30) * 86_400_000,
+  );
   const payload: Record<string, unknown> = {
     schema: "tresor.trust-bundle/v1",
     version: 1,

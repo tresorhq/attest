@@ -57,7 +57,12 @@ class VerificationCache {
     return entry.verified;
   }
 
-  put(host: string, port: number, spki: Uint8Array, verified: VerifiedTuple): void {
+  put(
+    host: string,
+    port: number,
+    spki: Uint8Array,
+    verified: VerifiedTuple,
+  ): void {
     this.entries.set(this.key(host, port, spki), { verified });
   }
 
@@ -72,14 +77,19 @@ export interface AttestedFetch {
   readonly cache: VerificationCache;
 }
 
-export function createAttestedFetch(opts: AttestedFetchOptions = {}): AttestedFetch {
+export function createAttestedFetch(
+  opts: AttestedFetchOptions = {},
+): AttestedFetch {
   const releaseRoot = opts.releaseRootPubKey ?? loadBundledReleaseRoot();
   const fetchImpl = opts.fetchImpl ?? fetch;
   const extractSpki = opts.spkiExtractor ?? defaultSpkiExtractor;
   const cache = new VerificationCache();
 
   const attestedFetch: AttestedFetch = Object.assign(
-    async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    async (
+      input: string | URL | Request,
+      init?: RequestInit,
+    ): Promise<Response> => {
       const url = inputToUrl(input);
       if (url.protocol !== "https:") {
         throw new Error(
@@ -93,7 +103,13 @@ export function createAttestedFetch(opts: AttestedFetchOptions = {}): AttestedFe
       if (!cached) {
         const envelope = await fetchEnvelope(url, fetchImpl);
         const bundleJws = await fetchBundle(envelope.trustBundleUrl, fetchImpl);
-        cached = verify(envelope, bundleJws, releaseRoot, spki, opts.verifyOptions ?? {});
+        cached = verify(
+          envelope,
+          bundleJws,
+          releaseRoot,
+          spki,
+          opts.verifyOptions ?? {},
+        );
         cache.put(url.hostname, port, spki, cached);
       }
 
@@ -110,7 +126,10 @@ function inputToUrl(input: string | URL | Request): URL {
   return new URL(input.url);
 }
 
-async function fetchEnvelope(reqUrl: URL, fetchImpl: typeof fetch): Promise<Envelope> {
+async function fetchEnvelope(
+  reqUrl: URL,
+  fetchImpl: typeof fetch,
+): Promise<Envelope> {
   const url = new URL("/attestation", `${reqUrl.protocol}//${reqUrl.host}`);
   const resp = await fetchImpl(url, { method: "GET" });
   if (!resp.ok) {
@@ -129,10 +148,15 @@ async function fetchEnvelope(reqUrl: URL, fetchImpl: typeof fetch): Promise<Enve
   return parseEnvelope(body);
 }
 
-async function fetchBundle(bundleUrl: string, fetchImpl: typeof fetch): Promise<string> {
+async function fetchBundle(
+  bundleUrl: string,
+  fetchImpl: typeof fetch,
+): Promise<string> {
   const resp = await fetchImpl(bundleUrl, { method: "GET" });
   if (!resp.ok) {
-    throw new BundleMalformedError(`GET ${bundleUrl} returned HTTP ${resp.status}`);
+    throw new BundleMalformedError(
+      `GET ${bundleUrl} returned HTTP ${resp.status}`,
+    );
   }
   const text = (await resp.text()).trim();
   if (text.length === 0) {
@@ -146,7 +170,9 @@ async function fetchBundle(bundleUrl: string, fetchImpl: typeof fetch): Promise<
       throw new BundleMalformedError(`bundle JSON has no "jws" field`);
     } catch (e) {
       if (e instanceof BundleMalformedError) throw e;
-      throw new BundleMalformedError(`bundle JSON parse: ${(e as Error).message}`);
+      throw new BundleMalformedError(
+        `bundle JSON parse: ${(e as Error).message}`,
+      );
     }
   }
   return text;
@@ -162,22 +188,27 @@ async function fetchBundle(bundleUrl: string, fetchImpl: typeof fetch): Promise<
  */
 function defaultSpkiExtractor(host: string, port: number): Promise<Uint8Array> {
   return new Promise((resolve, reject) => {
-    const socket = tlsConnect({ host, port, servername: host, rejectUnauthorized: false }, () => {
-      try {
-        const peerCert = socket.getPeerCertificate(true) as PeerCertificate & {
-          raw?: Buffer;
-        };
-        socket.end();
-        if (!peerCert?.raw) {
-          reject(new Error(`no peer cert from ${host}:${port}`));
-          return;
+    const socket = tlsConnect(
+      { host, port, servername: host, rejectUnauthorized: false },
+      () => {
+        try {
+          const peerCert = socket.getPeerCertificate(
+            true,
+          ) as PeerCertificate & {
+            raw?: Buffer;
+          };
+          socket.end();
+          if (!peerCert?.raw) {
+            reject(new Error(`no peer cert from ${host}:${port}`));
+            return;
+          }
+          const spkiBytes = extractSpkiFromDer(peerCert.raw);
+          resolve(createHash("sha256").update(spkiBytes).digest());
+        } catch (e) {
+          reject(e as Error);
         }
-        const spkiBytes = extractSpkiFromDer(peerCert.raw);
-        resolve(createHash("sha256").update(spkiBytes).digest());
-      } catch (e) {
-        reject(e as Error);
-      }
-    });
+      },
+    );
     socket.on("error", reject);
   });
 }
@@ -190,7 +221,8 @@ function defaultSpkiExtractor(host: string, port: number): Promise<Uint8Array> {
 function extractSpkiFromDer(der: Buffer): Buffer {
   // Lazy import to avoid a circular module load.
   // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { X509Certificate } = require("node:crypto") as typeof import("node:crypto");
+  const { X509Certificate } =
+    require("node:crypto") as typeof import("node:crypto");
   const cert = new X509Certificate(der);
   return cert.publicKey.export({ format: "der", type: "spki" }) as Buffer;
 }

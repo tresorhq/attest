@@ -73,7 +73,9 @@ export function verify(
     }
     const chain = loadChain(envelope.vcekChainPem, "vcek_chain_pem");
     if (chain.length === 0) {
-      throw new VCEKChainInvalidError("envelope vcek_chain_pem contains no certificates");
+      throw new VCEKChainInvalidError(
+        "envelope vcek_chain_pem contains no certificates",
+      );
     }
     const roots = loadChain(bundle.amdRootCaPem, "amd_root_ca_pem");
     if (roots.length === 0) {
@@ -93,7 +95,9 @@ export function verify(
   }
 
   // Step 5: identity tag allowlist.
-  if (!bundle.allowedWorkloadIdentityTags.includes(envelope.workloadIdentityTag)) {
+  if (
+    !bundle.allowedWorkloadIdentityTags.includes(envelope.workloadIdentityTag)
+  ) {
     throw new IdentityTagNotAllowedError(
       `workload_identity_tag ${envelope.workloadIdentityTag} not in trust bundle allowlist (${bundle.allowedWorkloadIdentityTags.length} entries)`,
     );
@@ -126,7 +130,10 @@ export function verify(
       `tls_spki_sha256 and workload_identity_tag must each be 32 bytes hex`,
     );
   }
-  const expected = createHash("sha256").update(spkiBytes).update(tagBytes).digest();
+  const expected = createHash("sha256")
+    .update(spkiBytes)
+    .update(tagBytes)
+    .digest();
   if (!constantTimeEqual(rd.slice(0, 32), expected)) {
     throw new ReportDataMismatchError(
       "SNP REPORT_DATA[0:32] != SHA-256(tls_spki_sha256 || workload_identity_tag)",
@@ -157,7 +164,9 @@ function loadChain(pem: string, fieldName: string): X509Certificate[] {
   try {
     return blocks.map((b) => new X509Certificate(b));
   } catch (e) {
-    throw new VCEKChainInvalidError(`${fieldName} not parseable: ${(e as Error).message}`);
+    throw new VCEKChainInvalidError(
+      `${fieldName} not parseable: ${(e as Error).message}`,
+    );
   }
 }
 
@@ -191,7 +200,9 @@ function verifyChain(
     }
     const issuer = bySubject.get(current.issuer);
     if (!issuer) {
-      throw new VCEKChainInvalidError("chain incomplete: issuer cert not found");
+      throw new VCEKChainInvalidError(
+        "chain incomplete: issuer cert not found",
+      );
     }
     if (!current.checkIssued(issuer) || !current.verify(issuer.publicKey)) {
       throw new VCEKChainInvalidError(
@@ -204,7 +215,9 @@ function verifyChain(
     seen.add(current.subject);
     current = issuer;
   }
-  throw new VCEKChainInvalidError("chain depth exceeded 8 — refusing to continue");
+  throw new VCEKChainInvalidError(
+    "chain depth exceeded 8 — refusing to continue",
+  );
 }
 
 function constantTimeEqual(a: Uint8Array, b: Uint8Array): boolean {

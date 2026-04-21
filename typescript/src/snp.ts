@@ -71,7 +71,10 @@ export function reportedTcb(report: Uint8Array): ReportedTcb {
  * Throws SNPParseError if the report is too short, SNPReportSignatureError
  * on a verification failure or wrong key type.
  */
-export function verifyReportSignature(report: Uint8Array, vcekLeaf: X509Certificate): void {
+export function verifyReportSignature(
+  report: Uint8Array,
+  vcekLeaf: X509Certificate,
+): void {
   if (report.length < SIGNATURE_OFFSET + 2 * ECDSA_RS_SIZE) {
     throw new SNPParseError(
       `SNP report too short for signature: ${report.length} bytes (need ${
@@ -84,7 +87,10 @@ export function verifyReportSignature(report: Uint8Array, vcekLeaf: X509Certific
   const details = (
     pubKey as unknown as { asymmetricKeyDetails?: { namedCurve?: string } }
   ).asymmetricKeyDetails;
-  if (pubKey.asymmetricKeyType !== "ec" || details?.namedCurve !== "secp384r1") {
+  if (
+    pubKey.asymmetricKeyType !== "ec" ||
+    details?.namedCurve !== "secp384r1"
+  ) {
     throw new SNPReportSignatureError(
       `VCEK leaf is not an ECDSA-P384 key: type=${pubKey.asymmetricKeyType} curve=${details?.namedCurve}`,
     );
@@ -109,9 +115,15 @@ export function verifyReportSignature(report: Uint8Array, vcekLeaf: X509Certific
 }
 
 /** Test/build helper: produce the AMD-format signature region for a report. */
-export function encodeReportSignature(reportBody: Uint8Array, r: bigint, s: bigint): Uint8Array {
+export function encodeReportSignature(
+  reportBody: Uint8Array,
+  r: bigint,
+  s: bigint,
+): Uint8Array {
   if (reportBody.length !== SIGNATURE_OFFSET) {
-    throw new Error(`reportBody must be ${SIGNATURE_OFFSET} bytes, got ${reportBody.length}`);
+    throw new Error(
+      `reportBody must be ${SIGNATURE_OFFSET} bytes, got ${reportBody.length}`,
+    );
   }
   const sigRegion = new Uint8Array(512);
   const rBe = bigintToBytesBE(r, ECDSA_RS_SIZE);
@@ -153,8 +165,14 @@ function encodeDerEcdsaSig(rBE: Uint8Array, sBE: Uint8Array): Uint8Array {
 function derInteger(bytes: Uint8Array): Buffer {
   // Prepend 0x00 if the high bit is set so it stays a positive integer.
   const needsPad = bytes.length > 0 && (bytes[0]! & 0x80) !== 0;
-  const payload = needsPad ? Buffer.concat([Buffer.from([0x00]), Buffer.from(bytes)]) : Buffer.from(bytes);
-  return Buffer.concat([Buffer.from([0x02]), encodeLength(payload.length), payload]);
+  const payload = needsPad
+    ? Buffer.concat([Buffer.from([0x00]), Buffer.from(bytes)])
+    : Buffer.from(bytes);
+  return Buffer.concat([
+    Buffer.from([0x02]),
+    encodeLength(payload.length),
+    payload,
+  ]);
 }
 
 function stripLeadingZeros(b: Uint8Array): Uint8Array {

@@ -66,7 +66,11 @@ expires.
 ## Lower-level API
 
 ```ts
-import { parseEnvelope, verify, loadBundledReleaseRoot } from "@tresorhq/attest";
+import {
+  parseEnvelope,
+  verify,
+  loadBundledReleaseRoot,
+} from "@tresorhq/attest";
 
 const envelope = parseEnvelope(JSON.parse(httpResponseBody));
 const verified = verify(
