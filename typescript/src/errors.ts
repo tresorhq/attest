@@ -1,0 +1,66 @@
+/**
+ * AttestationError hierarchy. One class per spec §9.2 failure mode.
+ *
+ * Mirrors `tresor-attest/python/src/tresor_attest/_errors.py` and
+ * `tresor-attest/go/attest/attest.go`.
+ */
+
+export class AttestationError extends Error {
+  override name = "AttestationError";
+}
+
+export class EnvelopeMalformedError extends AttestationError {
+  override name = "EnvelopeMalformedError";
+}
+
+export class BundleMalformedError extends AttestationError {
+  override name = "BundleMalformedError";
+}
+
+export class BundleSignatureError extends AttestationError {
+  override name = "BundleSignatureError";
+}
+
+export class BundleExpiredError extends AttestationError {
+  override name = "BundleExpiredError";
+}
+
+export class SchemaMismatchError extends AttestationError {
+  override name = "SchemaMismatchError";
+}
+
+export class SNPParseError extends AttestationError {
+  override name = "SNPParseError";
+}
+
+export class SNPReportSignatureError extends AttestationError {
+  override name = "SNPReportSignatureError";
+}
+
+export class VCEKChainInvalidError extends AttestationError {
+  override name = "VCEKChainInvalidError";
+}
+
+export class AMDRootMissingError extends AttestationError {
+  override name = "AMDRootMissingError";
+}
+
+export class MeasurementNotAllowedError extends AttestationError {
+  override name = "MeasurementNotAllowedError";
+}
+
+export class IdentityTagNotAllowedError extends AttestationError {
+  override name = "IdentityTagNotAllowedError";
+}
+
+export class TCBBelowFloorError extends AttestationError {
+  override name = "TCBBelowFloorError";
+}
+
+export class ReportDataMismatchError extends AttestationError {
+  override name = "ReportDataMismatchError";
+}
+
+export class SPKIMismatchError extends AttestationError {
+  override name = "SPKIMismatchError";
+}

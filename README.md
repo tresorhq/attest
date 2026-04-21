@@ -10,9 +10,9 @@ AMD SEV-SNP confidential VM.
 
 | Path            | Status  | Purpose                                                        |
 | --------------- | ------- | -------------------------------------------------------------- |
-| [`go/`]         | alpha   | Reference verifier library (used by `tresor-verify` CLI).      |
-| [`python/`]     | planned | `httpx` transport (`AttestedTransport`); PyPI `tresor-attest`. |
-| [`typescript/`] | planned | `fetch` wrapper; npm `@tresor/attest`.                         |
+| [`go/`]         | alpha | Reference verifier library (used by `tresor-verify` CLI).         |
+| [`python/`]     | alpha | `httpx` transport (`AttestedTransport`); PyPI `tresor-attest`.    |
+| [`typescript/`] | alpha | `fetch` wrapper; npm `@tresorhq/attest` (Node ≥ 20, ESM, no deps). |
 
 [`go/`]: ./go
 [`python/`]: ./python

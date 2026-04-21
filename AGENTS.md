@@ -18,8 +18,8 @@ tresor-attest/
   go/            # Reference Go verifier (consumed by tresor-verify CLI).
     attest/      # Library package: Verify(), Envelope, TrustBundle, errors.
     go.mod       # module github.com/tresorhq/tresor-attest/go
-  python/        # Planned: httpx AttestedTransport, PyPI `tresor-attest`.
-  typescript/    # Planned: fetch wrapper, npm `@tresor/attest`.
+  python/        # httpx AttestedTransport, PyPI `tresor-attest`.
+  typescript/    # fetch wrapper, npm `@tresorhq/attest` (Node ≥ 20, ESM).
 ```
 
 ## Boundaries

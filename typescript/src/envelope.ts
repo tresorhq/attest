@@ -1,0 +1,161 @@
+/**
+ * Typed views over the spec §7 attestation envelope and §8 trust bundle.
+ */
+
+import {
+  BundleMalformedError,
+  EnvelopeMalformedError,
+  SchemaMismatchError,
+} from "./errors.js";
+
+export const ENVELOPE_SCHEMA_V1 = "tresor.attestation/v1";
+export const TRUST_BUNDLE_SCHEMA_V1 = "tresor.trust-bundle/v1";
+
+/** The JSON returned by `GET /attestation` (spec §7). */
+export interface Envelope {
+  readonly schema: string;
+  readonly workload: string;
+  readonly snpReportB64: string;
+  readonly vcekChainPem: string;
+  /** lowercase hex */
+  readonly tlsSpkiSha256: string;
+  /** lowercase hex */
+  readonly workloadIdentityTag: string;
+  readonly trustBundleUrl: string;
+  readonly issuedAt: string;
+  readonly maxAgeSeconds: number;
+}
+
+export interface MinTCB {
+  readonly bootLoader: number;
+  readonly snp: number;
+  readonly microcode: number;
+}
+
+/** The JSON payload of the trust-bundle JWS (spec §8). */
+export interface TrustBundle {
+  readonly schema: string;
+  readonly version: number;
+  readonly workload: string;
+  readonly issuedAt: Date;
+  readonly validUntil: Date;
+  readonly allowedHwMeasurements: readonly string[];
+  readonly allowedWorkloadIdentityTags: readonly string[];
+  readonly minTcb: MinTCB;
+  readonly amdRootCaPem: string;
+  readonly receiptJwks: Readonly<Record<string, unknown>>;
+}
+
+function asString(v: unknown, field: string): string {
+  if (typeof v !== "string") {
+    throw new EnvelopeMalformedError(`field ${field}: expected string, got ${typeof v}`);
+  }
+  return v;
+}
+
+function asNumber(v: unknown, field: string): number {
+  if (typeof v !== "number" || !Number.isFinite(v)) {
+    throw new EnvelopeMalformedError(`field ${field}: expected finite number, got ${typeof v}`);
+  }
+  return v;
+}
+
+export function parseEnvelope(raw: unknown): Envelope {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new EnvelopeMalformedError("envelope is not a JSON object");
+  }
+  const r = raw as Record<string, unknown>;
+  let env: Envelope;
+  try {
+    env = {
+      schema: asString(r["schema"], "schema"),
+      workload: asString(r["workload"], "workload"),
+      snpReportB64: asString(r["snp_report_b64"], "snp_report_b64"),
+      vcekChainPem: asString(r["vcek_chain_pem"], "vcek_chain_pem"),
+      tlsSpkiSha256: asString(r["tls_spki_sha256"], "tls_spki_sha256").toLowerCase(),
+      workloadIdentityTag: asString(
+        r["workload_identity_tag"],
+        "workload_identity_tag",
+      ).toLowerCase(),
+      trustBundleUrl: asString(r["trust_bundle_url"], "trust_bundle_url"),
+      issuedAt: asString(r["issued_at"], "issued_at"),
+      maxAgeSeconds: asNumber(r["max_age_seconds"], "max_age_seconds"),
+    };
+  } catch (e) {
+    if (e instanceof EnvelopeMalformedError) throw e;
+    throw new EnvelopeMalformedError(`envelope: ${(e as Error).message}`);
+  }
+  if (env.schema !== ENVELOPE_SCHEMA_V1) {
+    throw new SchemaMismatchError(`envelope schema ${env.schema} != ${ENVELOPE_SCHEMA_V1}`);
+  }
+  return env;
+}
+
+function asNum(v: unknown, field: string): number {
+  if (typeof v !== "number" || !Number.isFinite(v)) {
+    throw new BundleMalformedError(`min_tcb.${field}: expected number`);
+  }
+  return v;
+}
+
+export function parseTrustBundle(raw: unknown): TrustBundle {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new BundleMalformedError("trust bundle payload is not a JSON object");
+  }
+  const r = raw as Record<string, unknown>;
+  const schema = r["schema"];
+  if (typeof schema !== "string") {
+    throw new BundleMalformedError("trust bundle schema missing or not a string");
+  }
+  if (schema !== TRUST_BUNDLE_SCHEMA_V1) {
+    throw new SchemaMismatchError(
+      `trust bundle schema ${schema} != ${TRUST_BUNDLE_SCHEMA_V1}`,
+    );
+  }
+  if (
+    typeof r["version"] !== "number" ||
+    typeof r["workload"] !== "string" ||
+    typeof r["issued_at"] !== "string" ||
+    typeof r["valid_until"] !== "string" ||
+    !Array.isArray(r["allowed_hw_measurements"]) ||
+    !Array.isArray(r["allowed_workload_identity_tags"]) ||
+    typeof r["min_tcb"] !== "object" ||
+    r["min_tcb"] === null
+  ) {
+    throw new BundleMalformedError("trust bundle missing required fields");
+  }
+  const minTcbRaw = r["min_tcb"] as Record<string, unknown>;
+  const bundle: TrustBundle = {
+    schema,
+    version: r["version"] as number,
+    workload: r["workload"] as string,
+    issuedAt: parseRfc3339(r["issued_at"] as string),
+    validUntil: parseRfc3339(r["valid_until"] as string),
+    allowedHwMeasurements: (r["allowed_hw_measurements"] as unknown[]).map((x) =>
+      String(x).toLowerCase(),
+    ),
+    allowedWorkloadIdentityTags: (r["allowed_workload_identity_tags"] as unknown[]).map(
+      (x) => String(x).toLowerCase(),
+    ),
+    minTcb: {
+      bootLoader: asNum(minTcbRaw["boot_loader"], "boot_loader"),
+      snp: asNum(minTcbRaw["snp"], "snp"),
+      microcode: asNum(minTcbRaw["microcode"], "microcode"),
+    },
+    amdRootCaPem:
+      typeof r["amd_root_ca_pem"] === "string" ? (r["amd_root_ca_pem"] as string) : "",
+    receiptJwks:
+      typeof r["receipt_jwks"] === "object" && r["receipt_jwks"] !== null
+        ? (r["receipt_jwks"] as Record<string, unknown>)
+        : {},
+  };
+  return bundle;
+}
+
+function parseRfc3339(s: string): Date {
+  const d = new Date(s);
+  if (Number.isNaN(d.getTime())) {
+    throw new BundleMalformedError(`invalid RFC 3339 timestamp: ${s}`);
+  }
+  return d;
+}
