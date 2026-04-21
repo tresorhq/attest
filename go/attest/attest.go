@@ -1,0 +1,416 @@
+// Package attest implements the spec §9.2 client-side verifier for the
+// Tresor attested-API-pinning protocol. It is platform-independent: any
+// caller (CLI, SDK, integration test) feeds it a fetched attestation
+// envelope and trust bundle plus the live TLS SPKI hash, and the verifier
+// returns either a verified tuple or a typed error.
+//
+// See docs/specs/proposed/attested-api-pinning.md.
+package attest
+
+import (
+	"crypto/ed25519"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	sevverify "github.com/google/go-sev-guest/verify"
+)
+
+// SchemaV1 is the attestation envelope schema this package understands.
+const SchemaV1 = "tresor.attestation/v1"
+
+// TrustBundleSchemaV1 is the trust bundle schema this package understands.
+const TrustBundleSchemaV1 = "tresor.trust-bundle/v1"
+
+// Envelope is the JSON returned by GET /attestation (spec §7).
+type Envelope struct {
+	Schema              string `json:"schema"`
+	Workload            string `json:"workload"`
+	SNPReportB64        string `json:"snp_report_b64"`
+	VCEKChainPEM        string `json:"vcek_chain_pem"`
+	TLSSPKISha256       string `json:"tls_spki_sha256"`
+	WorkloadIdentityTag string `json:"workload_identity_tag"`
+	TrustBundleURL      string `json:"trust_bundle_url"`
+	IssuedAt            string `json:"issued_at"`
+	MaxAgeSeconds       int    `json:"max_age_seconds"`
+}
+
+// TrustBundle is the JSON payload of the JWS at trust_bundle_url (spec §8).
+type TrustBundle struct {
+	Schema                      string         `json:"schema"`
+	Version                     int            `json:"version"`
+	Workload                    string         `json:"workload"`
+	IssuedAt                    string         `json:"issued_at"`
+	ValidUntil                  string         `json:"valid_until"`
+	AllowedHWMeasurements       []string       `json:"allowed_hw_measurements"`
+	AllowedWorkloadIdentityTags []string       `json:"allowed_workload_identity_tags"`
+	MinTCB                      MinTCB         `json:"min_tcb"`
+	AMDRootCAPEM                string         `json:"amd_root_ca_pem"`
+	ReceiptJWKS                 map[string]any `json:"receipt_jwks"`
+}
+
+// MinTCB lists the TCB floor the bundle requires.
+type MinTCB struct {
+	BootLoader uint8 `json:"boot_loader"`
+	SNP        uint8 `json:"snp"`
+	Microcode  uint8 `json:"microcode"`
+}
+
+// VerifiedTuple is what callers cache after a successful Verify().
+type VerifiedTuple struct {
+	TLSSPKISha256       string
+	Measurement         string
+	WorkloadIdentityTag string
+	BundleVersion       int
+	BundleValidUntil    time.Time
+}
+
+// Sentinel errors so callers can branch programmatically (the SDK turns
+// these into typed exceptions).
+var (
+	ErrSchemaMismatch         = errors.New("attest: envelope/bundle schema mismatch")
+	ErrBundleSignature        = errors.New("attest: trust bundle JWS signature invalid")
+	ErrBundleExpired          = errors.New("attest: trust bundle expired")
+	ErrMeasurementNotAllowed  = errors.New("attest: SNP MEASUREMENT not in trust bundle allowlist")
+	ErrIdentityTagNotAllowed  = errors.New("attest: workload_identity_tag not in trust bundle allowlist")
+	ErrTCBBelowFloor          = errors.New("attest: SNP REPORTED_TCB below trust bundle min_tcb")
+	ErrReportDataMismatch     = errors.New("attest: SNP REPORT_DATA does not match SHA-256(spki || tag)")
+	ErrSPKIMismatch           = errors.New("attest: live TLS SPKI does not match attestation envelope")
+	ErrSNPParse               = errors.New("attest: cannot parse SNP report")
+	ErrJWSParse               = errors.New("attest: cannot parse trust bundle JWS")
+	ErrUnsupportedJWSAlgo     = errors.New("attest: unsupported JWS alg (only EdDSA)")
+	ErrVCEKChainInvalid       = errors.New("attest: VCEK certificate chain invalid")
+	ErrSNPReportSignature     = errors.New("attest: SNP report signature invalid")
+	ErrAMDRootMissing         = errors.New("attest: trust bundle missing amd_root_ca_pem")
+)
+
+// Inputs bundles everything Verify needs.
+type Inputs struct {
+	Envelope          Envelope
+	BundleJWS         string            // raw JWS compact serialization
+	ReleaseRootPubKey ed25519.PublicKey  // 32 bytes
+	LiveTLSSPKI       []byte             // 32 bytes
+	Now               time.Time          // override for testing; zero → time.Now()
+
+	// SkipChainVerify disables VCEK chain + SNP report signature verification.
+	// MUST remain false in production. Only set true in unit tests that use
+	// hand-crafted SNP report fixtures with no real AMD signature.
+	SkipChainVerify bool
+}
+
+// Verify runs the spec §9.2 algorithm. On success returns the VerifiedTuple
+// to cache. On failure returns a sentinel error wrapped with context.
+func Verify(in Inputs) (*VerifiedTuple, error) {
+	if in.Envelope.Schema != SchemaV1 {
+		return nil, fmt.Errorf("%w: envelope schema=%q want=%q", ErrSchemaMismatch, in.Envelope.Schema, SchemaV1)
+	}
+
+	bundle, err := verifyBundleJWS(in.BundleJWS, in.ReleaseRootPubKey)
+	if err != nil {
+		return nil, err
+	}
+	if bundle.Schema != TrustBundleSchemaV1 {
+		return nil, fmt.Errorf("%w: bundle schema=%q want=%q", ErrSchemaMismatch, bundle.Schema, TrustBundleSchemaV1)
+	}
+	now := in.Now
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	validUntil, err := time.Parse(time.RFC3339, bundle.ValidUntil)
+	if err != nil {
+		return nil, fmt.Errorf("%w: bad valid_until: %v", ErrBundleExpired, err)
+	}
+	if now.After(validUntil) {
+		return nil, fmt.Errorf("%w: valid_until=%s now=%s", ErrBundleExpired, bundle.ValidUntil, now.Format(time.RFC3339))
+	}
+
+	// Step 2: parse SNP report binary.
+	snpReport, err := base64.StdEncoding.DecodeString(in.Envelope.SNPReportB64)
+	if err != nil {
+		// Try URL-safe decoding too.
+		snpReport, err = base64.RawURLEncoding.DecodeString(in.Envelope.SNPReportB64)
+		if err != nil {
+			return nil, fmt.Errorf("%w: base64: %v", ErrSNPParse, err)
+		}
+	}
+	measurementHex, err := extractSNPMeasurement(snpReport)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrSNPParse, err)
+	}
+	reportData, err := extractSNPReportData(snpReport)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrSNPParse, err)
+	}
+	tcb, err := extractSNPReportedTCB(snpReport)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrSNPParse, err)
+	}
+
+	// Step 2 (cont.): VCEK chain + SNP report signature verification.
+	// This is the hardware root-of-trust check: it proves AMD silicon
+	// produced this report, not just that the report bytes happen to look
+	// correct.
+	if !in.SkipChainVerify {
+		if err := verifyVCEKChainAndReport(snpReport, in.Envelope.VCEKChainPEM, bundle.AMDRootCAPEM, now); err != nil {
+			return nil, err
+		}
+	}
+
+	// Step 3: allowlists.
+	if !containsFold(bundle.AllowedHWMeasurements, measurementHex) {
+		return nil, fmt.Errorf("%w: measurement=%s allowed=%v", ErrMeasurementNotAllowed, measurementHex, bundle.AllowedHWMeasurements)
+	}
+	if !containsFold(bundle.AllowedWorkloadIdentityTags, in.Envelope.WorkloadIdentityTag) {
+		return nil, fmt.Errorf("%w: tag=%s allowed=%v", ErrIdentityTagNotAllowed, in.Envelope.WorkloadIdentityTag, bundle.AllowedWorkloadIdentityTags)
+	}
+
+	// Step 4: TCB floor.
+	if tcb.BootLoader < bundle.MinTCB.BootLoader || tcb.SNP < bundle.MinTCB.SNP || tcb.Microcode < bundle.MinTCB.Microcode {
+		return nil, fmt.Errorf("%w: have boot_loader=%d snp=%d microcode=%d, want >= %d/%d/%d",
+			ErrTCBBelowFloor,
+			tcb.BootLoader, tcb.SNP, tcb.Microcode,
+			bundle.MinTCB.BootLoader, bundle.MinTCB.SNP, bundle.MinTCB.Microcode)
+	}
+
+	// Step 5: REPORT_DATA binding.
+	expectedRD, err := computeExpectedReportData(in.Envelope.TLSSPKISha256, in.Envelope.WorkloadIdentityTag)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrReportDataMismatch, err)
+	}
+	if !equalBytes(reportData[:32], expectedRD) {
+		return nil, fmt.Errorf("%w: report_data[0:32]=%x expected=%x",
+			ErrReportDataMismatch, reportData[:32], expectedRD)
+	}
+
+	// Step 6: live TLS SPKI binding.
+	envelopeSPKI, err := hex.DecodeString(in.Envelope.TLSSPKISha256)
+	if err != nil {
+		return nil, fmt.Errorf("%w: bad envelope spki hex: %v", ErrSPKIMismatch, err)
+	}
+	if !equalBytes(envelopeSPKI, in.LiveTLSSPKI) {
+		return nil, fmt.Errorf("%w: envelope=%x live=%x", ErrSPKIMismatch, envelopeSPKI, in.LiveTLSSPKI)
+	}
+
+	return &VerifiedTuple{
+		TLSSPKISha256:       in.Envelope.TLSSPKISha256,
+		Measurement:         measurementHex,
+		WorkloadIdentityTag: in.Envelope.WorkloadIdentityTag,
+		BundleVersion:       bundle.Version,
+		BundleValidUntil:    validUntil,
+	}, nil
+}
+
+func computeExpectedReportData(spkiHex, tagHex string) ([]byte, error) {
+	spki, err := hex.DecodeString(spkiHex)
+	if err != nil {
+		return nil, fmt.Errorf("decode spki: %w", err)
+	}
+	if len(spki) != 32 {
+		return nil, fmt.Errorf("spki must be 32 bytes, got %d", len(spki))
+	}
+	tag, err := hex.DecodeString(tagHex)
+	if err != nil {
+		return nil, fmt.Errorf("decode tag: %w", err)
+	}
+	if len(tag) != 32 {
+		return nil, fmt.Errorf("tag must be 32 bytes, got %d", len(tag))
+	}
+	h := sha256.New()
+	h.Write(spki)
+	h.Write(tag)
+	return h.Sum(nil), nil
+}
+
+// verifyBundleJWS verifies an EdDSA/Ed25519 JWS compact serialization and
+// returns the decoded payload.
+func verifyBundleJWS(jws string, pub ed25519.PublicKey) (*TrustBundle, error) {
+	parts := strings.Split(strings.TrimSpace(jws), ".")
+	if len(parts) != 3 {
+		return nil, fmt.Errorf("%w: expected 3 dot-separated parts, got %d", ErrJWSParse, len(parts))
+	}
+	headerB64, payloadB64, sigB64 := parts[0], parts[1], parts[2]
+
+	headerJSON, err := base64.RawURLEncoding.DecodeString(headerB64)
+	if err != nil {
+		return nil, fmt.Errorf("%w: header base64: %v", ErrJWSParse, err)
+	}
+	var header struct {
+		Alg string `json:"alg"`
+	}
+	if err := json.Unmarshal(headerJSON, &header); err != nil {
+		return nil, fmt.Errorf("%w: header json: %v", ErrJWSParse, err)
+	}
+	if header.Alg != "EdDSA" {
+		return nil, fmt.Errorf("%w: alg=%q", ErrUnsupportedJWSAlgo, header.Alg)
+	}
+
+	sig, err := base64.RawURLEncoding.DecodeString(sigB64)
+	if err != nil {
+		return nil, fmt.Errorf("%w: sig base64: %v", ErrJWSParse, err)
+	}
+	signingInput := []byte(headerB64 + "." + payloadB64)
+
+	if len(pub) != ed25519.PublicKeySize {
+		return nil, fmt.Errorf("%w: release-root key wrong size: %d", ErrBundleSignature, len(pub))
+	}
+	if !ed25519.Verify(pub, signingInput, sig) {
+		return nil, ErrBundleSignature
+	}
+
+	payloadJSON, err := base64.RawURLEncoding.DecodeString(payloadB64)
+	if err != nil {
+		return nil, fmt.Errorf("%w: payload base64: %v", ErrJWSParse, err)
+	}
+	var bundle TrustBundle
+	if err := json.Unmarshal(payloadJSON, &bundle); err != nil {
+		return nil, fmt.Errorf("%w: payload json: %v", ErrJWSParse, err)
+	}
+	return &bundle, nil
+}
+
+func containsFold(haystack []string, needle string) bool {
+	n := strings.ToLower(needle)
+	for _, h := range haystack {
+		if strings.ToLower(h) == n {
+			return true
+		}
+	}
+	return false
+}
+
+func equalBytes(a, b []byte) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// verifyVCEKChainAndReport parses the VCEK chain PEM, verifies it up to the
+// AMD root CA carried in the trust bundle, and verifies the SNP report's
+// ECDSA signature against the VCEK leaf.
+//
+// The chain PEM is a concatenation of (in any order) VCEK / ASK / ARK
+// certificates. The leaf is identified as the certificate that is not the
+// issuer of any other in the bundle.
+func verifyVCEKChainAndReport(snpReport []byte, chainPEM, amdRootPEM string, now time.Time) error {
+	if amdRootPEM == "" {
+		return ErrAMDRootMissing
+	}
+	if chainPEM == "" {
+		return fmt.Errorf("%w: envelope missing vcek_chain_pem", ErrVCEKChainInvalid)
+	}
+
+	chain, err := parsePEMCerts(chainPEM)
+	if err != nil {
+		return fmt.Errorf("%w: chain pem: %v", ErrVCEKChainInvalid, err)
+	}
+	if len(chain) == 0 {
+		return fmt.Errorf("%w: empty chain", ErrVCEKChainInvalid)
+	}
+	rootCerts, err := parsePEMCerts(amdRootPEM)
+	if err != nil {
+		return fmt.Errorf("%w: amd root pem: %v", ErrVCEKChainInvalid, err)
+	}
+	if len(rootCerts) == 0 {
+		return fmt.Errorf("%w: amd root pem contained no certificates", ErrVCEKChainInvalid)
+	}
+
+	leaf := pickLeaf(chain)
+	if leaf == nil {
+		return fmt.Errorf("%w: no leaf in chain (is the chain a cycle?)", ErrVCEKChainInvalid)
+	}
+
+	roots := x509.NewCertPool()
+	for _, c := range rootCerts {
+		roots.AddCert(c)
+	}
+	intermediates := x509.NewCertPool()
+	for _, c := range chain {
+		if c == leaf {
+			continue
+		}
+		intermediates.AddCert(c)
+	}
+
+	// AMD VCEK certificates use signature algorithms the Go x509 package
+	// recognises (RSASSA-PSS / ECDSA). We trust whatever the bundle's
+	// AMD root says; we do NOT walk to the system trust store.
+	if _, err := leaf.Verify(x509.VerifyOptions{
+		Roots:         roots,
+		Intermediates: intermediates,
+		CurrentTime:   now,
+		// VCEK is not a TLS server cert; clear extended key usage check.
+		KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageAny},
+	}); err != nil {
+		return fmt.Errorf("%w: %v", ErrVCEKChainInvalid, err)
+	}
+
+	// Verify the SNP report's ECDSA signature against the VCEK public key.
+	if err := sevverify.SnpReportSignature(snpReport, leaf); err != nil {
+		return fmt.Errorf("%w: %v", ErrSNPReportSignature, err)
+	}
+	return nil
+}
+
+func parsePEMCerts(pemData string) ([]*x509.Certificate, error) {
+	var out []*x509.Certificate
+	rest := []byte(pemData)
+	for {
+		var block *pem.Block
+		block, rest = pem.Decode(rest)
+		if block == nil {
+			break
+		}
+		if block.Type != "CERTIFICATE" {
+			continue
+		}
+		c, err := x509.ParseCertificate(block.Bytes)
+		if err != nil {
+			return nil, fmt.Errorf("parse cert: %w", err)
+		}
+		out = append(out, c)
+	}
+	return out, nil
+}
+
+// pickLeaf returns the cert in chain that is not the issuer of any other
+// cert in chain (i.e. is not signed-by anybody listed). If multiple match
+// (malformed chain) or none match, returns nil.
+func pickLeaf(chain []*x509.Certificate) *x509.Certificate {
+	isIssuer := make(map[string]bool, len(chain))
+	for _, c := range chain {
+		for _, other := range chain {
+			if other == c {
+				continue
+			}
+			// other is signed by c iff other.Issuer == c.Subject (and
+			// signature verifies, but the chain.Verify will catch that).
+			if string(other.RawIssuer) == string(c.RawSubject) {
+				isIssuer[string(c.RawSubject)] = true
+				break
+			}
+		}
+	}
+	var leaf *x509.Certificate
+	for _, c := range chain {
+		if !isIssuer[string(c.RawSubject)] {
+			if leaf != nil {
+				return nil // ambiguous
+			}
+			leaf = c
+		}
+	}
+	return leaf
+}
