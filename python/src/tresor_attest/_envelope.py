@@ -1,0 +1,130 @@
+"""Typed views over the spec §7 attestation envelope and §8 trust bundle."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import Any
+
+from ._errors import BundleMalformedError, EnvelopeMalformedError, SchemaMismatchError
+
+ENVELOPE_SCHEMA_V1 = "tresor.attestation/v1"
+TRUST_BUNDLE_SCHEMA_V1 = "tresor.trust-bundle/v1"
+
+
+@dataclass(frozen=True, slots=True)
+class Envelope:
+    """The JSON returned by ``GET /attestation`` (spec §7)."""
+
+    schema: str
+    workload: str
+    snp_report_b64: str
+    vcek_chain_pem: str
+    tls_spki_sha256: str  # lowercase hex
+    workload_identity_tag: str  # lowercase hex
+    trust_bundle_url: str
+    issued_at: str
+    max_age_seconds: int
+
+    @classmethod
+    def from_dict(cls, raw: Mapping[str, Any]) -> Envelope:
+        try:
+            env = cls(
+                schema=str(raw["schema"]),
+                workload=str(raw["workload"]),
+                snp_report_b64=str(raw["snp_report_b64"]),
+                vcek_chain_pem=str(raw["vcek_chain_pem"]),
+                tls_spki_sha256=str(raw["tls_spki_sha256"]).lower(),
+                workload_identity_tag=str(raw["workload_identity_tag"]).lower(),
+                trust_bundle_url=str(raw["trust_bundle_url"]),
+                issued_at=str(raw["issued_at"]),
+                max_age_seconds=int(raw["max_age_seconds"]),
+            )
+        except (KeyError, TypeError, ValueError) as exc:
+            raise EnvelopeMalformedError(f"missing/invalid field: {exc}") from exc
+        if env.schema != ENVELOPE_SCHEMA_V1:
+            raise SchemaMismatchError(
+                f"envelope schema {env.schema!r} != {ENVELOPE_SCHEMA_V1!r}"
+            )
+        return env
+
+
+@dataclass(frozen=True, slots=True)
+class MinTCB:
+    boot_loader: int
+    snp: int
+    microcode: int
+
+    @classmethod
+    def from_dict(cls, raw: Mapping[str, Any]) -> MinTCB:
+        try:
+            return cls(
+                boot_loader=int(raw["boot_loader"]),
+                snp=int(raw["snp"]),
+                microcode=int(raw["microcode"]),
+            )
+        except (KeyError, TypeError, ValueError) as exc:
+            raise BundleMalformedError(f"min_tcb: {exc}") from exc
+
+
+@dataclass(frozen=True, slots=True)
+class TrustBundle:
+    """The JSON payload of the trust-bundle JWS (spec §8)."""
+
+    schema: str
+    version: int
+    workload: str
+    issued_at: datetime
+    valid_until: datetime
+    allowed_hw_measurements: tuple[str, ...]
+    allowed_workload_identity_tags: tuple[str, ...]
+    min_tcb: MinTCB
+    amd_root_ca_pem: str
+    receipt_jwks: Mapping[str, Any] = field(default_factory=dict)
+
+    @classmethod
+    def from_dict(cls, raw: Mapping[str, Any]) -> TrustBundle:
+        try:
+            bundle = cls(
+                schema=str(raw["schema"]),
+                version=int(raw["version"]),
+                workload=str(raw["workload"]),
+                issued_at=_parse_rfc3339(str(raw["issued_at"])),
+                valid_until=_parse_rfc3339(str(raw["valid_until"])),
+                allowed_hw_measurements=tuple(
+                    str(x).lower() for x in raw["allowed_hw_measurements"]
+                ),
+                allowed_workload_identity_tags=tuple(
+                    str(x).lower() for x in raw["allowed_workload_identity_tags"]
+                ),
+                min_tcb=MinTCB.from_dict(raw["min_tcb"]),
+                amd_root_ca_pem=str(raw.get("amd_root_ca_pem", "")),
+                receipt_jwks=dict(raw.get("receipt_jwks", {})),
+            )
+        except (KeyError, TypeError, ValueError) as exc:
+            raise BundleMalformedError(f"missing/invalid field: {exc}") from exc
+        if bundle.schema != TRUST_BUNDLE_SCHEMA_V1:
+            raise SchemaMismatchError(
+                f"trust bundle schema {bundle.schema!r} != {TRUST_BUNDLE_SCHEMA_V1!r}"
+            )
+        return bundle
+
+
+def _parse_rfc3339(s: str) -> datetime:
+    """Parse an RFC 3339 timestamp; tolerates a trailing ``Z``."""
+    if s.endswith("Z"):
+        s = s[:-1] + "+00:00"
+    dt = datetime.fromisoformat(s)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
+__all__ = [
+    "ENVELOPE_SCHEMA_V1",
+    "TRUST_BUNDLE_SCHEMA_V1",
+    "Envelope",
+    "MinTCB",
+    "TrustBundle",
+]
