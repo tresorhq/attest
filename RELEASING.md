@@ -7,11 +7,11 @@
 The repo holds three independent SDKs that ship to three different
 package ecosystems:
 
-| Subdir         | Distribution                                | Tag prefix     |
-| -------------- | ------------------------------------------- | -------------- |
-| `go/`          | `github.com/tresorhq/attest/go`             | `go/v*`        |
-| `python/`      | PyPI `tresorhq-attest` (import `attest`)    | `python/v*`    |
-| `typescript/`  | npm `@tresorhq/attest`                      | `typescript/v*`|
+| Subdir        | Distribution                             | Tag prefix      |
+| ------------- | ---------------------------------------- | --------------- |
+| `go/`         | `github.com/tresorhq/attest/go`          | `go/v*`         |
+| `python/`     | PyPI `tresorhq-attest` (import `attest`) | `python/v*`     |
+| `typescript/` | npm `@tresorhq/attest`                   | `typescript/v*` |
 
 Each subdir is versioned independently. A "release" usually means
 re-cutting a single language; a coordinated multi-language release
@@ -135,6 +135,7 @@ public --provenance`. Confirm the release on
 badge should appear and link back to the workflow run).
 
 > **First-time setup.**
+>
 > - Repo secret `NPM_TOKEN` = an npm automation token with publish
 >   rights on the `@tresorhq` scope.
 > - GitHub environment `npm` exists with no secrets (only used for the
