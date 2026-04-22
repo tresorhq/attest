@@ -8,11 +8,11 @@ AMD SEV-SNP confidential VM.
 
 ## Packages
 
-| Path            | Distribution                              | Status |
-| --------------- | ----------------------------------------- | ------ |
-| [`go/`]         | `github.com/tresorhq/attest/go`           | alpha  |
-| [`python/`]     | PyPI `tresorhq-attest` (import `attest`)  | alpha  |
-| [`typescript/`] | npm `@tresorhq/attest` (Node ≥ 20, ESM)   | alpha  |
+| Path            | Distribution                             | Status |
+| --------------- | ---------------------------------------- | ------ |
+| [`go/`]         | `github.com/tresorhq/attest/go`          | alpha  |
+| [`python/`]     | PyPI `tresorhq-attest` (import `attest`) | alpha  |
+| [`typescript/`] | npm `@tresorhq/attest` (Node ≥ 20, ESM)  | alpha  |
 
 [`go/`]: ./go
 [`python/`]: ./python
