@@ -1,7 +1,7 @@
 """Typed exception hierarchy for attestation verification failures.
 
 Mirrors the sentinel-error set in the Go reference verifier
-(`tresor-attest/go/attest`). Each subclass corresponds to one rejection
+(`attest/go/attest`). Each subclass corresponds to one rejection
 reason in spec §9.2 so callers can branch on a single ``except`` clause
 per failure mode.
 """

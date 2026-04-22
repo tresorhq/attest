@@ -1,4 +1,4 @@
-module github.com/tresorhq/tresor-attest/go
+module github.com/tresorhq/attest/go
 
 go 1.22.0
 

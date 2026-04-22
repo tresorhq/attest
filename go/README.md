@@ -1,4 +1,4 @@
-# tresor-attest (Go)
+# attest (Go)
 
 Reference verifier library implementing §9.2 of the
 [attested API pinning spec][spec]. Consumed by the `tresor-verify attest`
@@ -11,13 +11,13 @@ pin an HTTPS endpoint to specific SEV-SNP measurements.
 ## Install
 
 ```bash
-go get github.com/tresorhq/tresor-attest/go/attest
+go get github.com/tresorhq/attest/go/attest
 ```
 
 ## Usage
 
 ```go
-import "github.com/tresorhq/tresor-attest/go/attest"
+import "github.com/tresorhq/attest/go/attest"
 
 tuple, err := attest.Verify(attest.Inputs{
     Envelope:          envelope,            // GET /attestation

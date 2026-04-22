@@ -5,11 +5,11 @@ import json
 import pytest
 
 from tests.conftest import SPKI_HEX
-from tresor_attest import (
+from attest import (
     BundleMalformedError,
     EnvelopeMalformedError,
 )
-from tresor_attest.transport import (
+from attest.transport import (
     AsyncAttestedTransport,
     AttestedTransport,
     _BaseAttested,
@@ -82,7 +82,7 @@ def test_verify_pair_populates_cache(helper, envelope_dict, bundle) -> None:  # 
 def test_cache_evicts_expired_entries() -> None:
     from datetime import datetime, timedelta, timezone
 
-    from tresor_attest._verify import VerifiedTuple
+    from attest._verify import VerifiedTuple
 
     cache = _VerificationCache()
     expired = VerifiedTuple(

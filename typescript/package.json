@@ -3,13 +3,13 @@
   "version": "0.1.0-alpha.1",
   "description": "Client-side verifier for the Tresor attested-API-pinning protocol. Pin every HTTPS request to an SEV-SNP attested binary.",
   "license": "Apache-2.0",
-  "homepage": "https://github.com/tresorhq/tresor-attest",
+  "homepage": "https://github.com/tresorhq/attest",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/tresorhq/tresor-attest.git",
+    "url": "git+https://github.com/tresorhq/attest.git",
     "directory": "typescript"
   },
-  "bugs": "https://github.com/tresorhq/tresor-attest/issues",
+  "bugs": "https://github.com/tresorhq/attest/issues",
   "keywords": [
     "attestation",
     "sev-snp",

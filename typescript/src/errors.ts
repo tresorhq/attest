@@ -1,8 +1,8 @@
 /**
  * AttestationError hierarchy. One class per spec §9.2 failure mode.
  *
- * Mirrors `tresor-attest/python/src/tresor_attest/_errors.py` and
- * `tresor-attest/go/attest/attest.go`.
+ * Mirrors `attest (Python)/_errors.py` and
+ * `attest/go/attest/attest.go`.
  */
 
 export class AttestationError extends Error {

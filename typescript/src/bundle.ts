@@ -1,7 +1,7 @@
 /**
  * Trust-bundle JWS verification (EdDSA / Ed25519, compact serialisation).
  *
- * Mirrors `tresor-attest/python/src/tresor_attest/_bundle.py`. We do not
+ * Mirrors `attest (Python)/_bundle.py`. We do not
  * pull in a full JOSE library: signature verification is one
  * `crypto.verify` call and the structure is trivial.
  */

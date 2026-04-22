@@ -1,8 +1,8 @@
-# tresor-attest (Python)
+# attest (Python)
 
-[![PyPI](https://img.shields.io/pypi/v/tresor-attest.svg)](https://pypi.org/project/tresor-attest/)
-[![Python](https://img.shields.io/pypi/pyversions/tresor-attest.svg)](https://pypi.org/project/tresor-attest/)
-[![License](https://img.shields.io/pypi/l/tresor-attest.svg)](https://github.com/tresorhq/tresor-attest/blob/main/LICENSE)
+[![PyPI](https://img.shields.io/pypi/v/tresorhq-attest.svg)](https://pypi.org/project/tresorhq-attest/)
+[![Python](https://img.shields.io/pypi/pyversions/tresorhq-attest.svg)](https://pypi.org/project/tresorhq-attest/)
+[![License](https://img.shields.io/pypi/l/tresorhq-attest.svg)](https://github.com/tresorhq/attest/blob/main/LICENSE)
 
 Verifier and `httpx` transport for the Tresor [attested-API-pinning
 protocol][spec]. Pin your client's HTTPS traffic to a specific binary
@@ -13,14 +13,14 @@ running in an AMD SEV-SNP confidential VM.
 ## Install
 
 ```bash
-pip install tresor-attest
+pip install tresorhq-attest
 ```
 
 ## Usage
 
 ```python
 import httpx
-from tresor_attest import AttestedTransport
+from attest import AttestedTransport
 
 client = httpx.Client(transport=AttestedTransport())
 resp = client.get("https://api.trytresor.com/v1/models")
@@ -31,7 +31,7 @@ With the OpenAI SDK:
 ```python
 import httpx
 from openai import OpenAI
-from tresor_attest import AttestedTransport
+from attest import AttestedTransport
 
 openai = OpenAI(
     base_url="https://api.trytresor.com/v1",
@@ -64,7 +64,7 @@ expires.
 ## Lower-level API
 
 ```python
-from tresor_attest import Envelope, verify, load_bundled_release_root
+from attest import Envelope, verify, load_bundled_release_root
 
 envelope = Envelope.from_dict(json.loads(http_response_body))
 tuple_ = verify(

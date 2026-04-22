@@ -3,7 +3,7 @@
  * every HTTPS request to an SEV-SNP attested binary by running the §9.2
  * verifier before returning the first response.
  *
- * Mirrors `tresor-attest/python/src/tresor_attest/transport.py`. Node-only
+ * Mirrors `attest (Python)/transport.py`. Node-only
  * in v0.1: peer cert extraction uses `node:tls`. Browser support is
  * deferred — fetch in the browser does not expose peer certs.
  */

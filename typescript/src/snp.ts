@@ -1,8 +1,8 @@
 /**
  * SEV-SNP attestation report parsing and silicon-signed signature check.
  *
- * Mirrors `tresor-attest/python/src/tresor_attest/_snp.py` and
- * `tresor-attest/go/attest/snp.go`. The AMD SEV-SNP attestation report
+ * Mirrors `attest (Python)/_snp.py` and
+ * `attest/go/attest/snp.go`. The AMD SEV-SNP attestation report
  * (AMD Pub. 56860 §7.3) is a fixed-layout binary blob ending in an
  * ECDSA-P384 signature over its own first 0x2A0 bytes, made by the
  * platform's VCEK.

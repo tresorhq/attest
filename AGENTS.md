@@ -1,6 +1,6 @@
 # AGENTS.md
 
-> Briefing for AI coding agents working in **tresor-attest**.
+> Briefing for AI coding agents working in **attest** (`github.com/tresorhq/attest`).
 
 ## Repository purpose
 
@@ -14,11 +14,11 @@ binaries.
 ## Layout
 
 ```
-tresor-attest/
+attest/
   go/            # Reference Go verifier (consumed by tresor-verify CLI).
     attest/      # Library package: Verify(), Envelope, TrustBundle, errors.
-    go.mod       # module github.com/tresorhq/tresor-attest/go
-  python/        # httpx AttestedTransport, PyPI `tresor-attest`.
+    go.mod       # module github.com/tresorhq/attest/go
+  python/        # httpx AttestedTransport, PyPI `tresorhq-attest` (import `attest`).
   typescript/    # fetch wrapper, npm `@tresorhq/attest` (Node ≥ 20, ESM).
 ```
 
@@ -47,12 +47,12 @@ The chain-verification tests pull real AMD VCEK fixtures from
 
 ### Local cross-repo dev
 
-When working on `tresor-attest` together with `tresor-zero` (which hosts
+When working on `attest` together with `tresor-zero` (which hosts
 the `tresor-verify` CLI consuming this library), use a Go workspace or a
 `replace` directive in `tresor-zero/go.mod`:
 
 ```
-replace github.com/tresorhq/tresor-attest/go => ../tresor-attest/go
+replace github.com/tresorhq/attest/go => ../attest/go
 ```
 
 Remove the directive before tagging a release.

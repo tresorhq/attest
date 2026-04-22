@@ -33,7 +33,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: pypi
-      url: https://pypi.org/p/tresor-attest
+      url: https://pypi.org/p/tresorhq-attest
     permissions:
       id-token: write # PyPI Trusted Publishing (OIDC, no secret stored)
     steps:

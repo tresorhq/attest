@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import pytest
 
-from tresor_attest import SNPParseError, SNPReportSignatureError
-from tresor_attest._snp import (
+from attest import SNPParseError, SNPReportSignatureError
+from attest._snp import (
     measurement,
     report_data,
     reported_tcb,

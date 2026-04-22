@@ -1,6 +1,6 @@
 """Pure-function implementation of the spec §9.2 verifier.
 
-Mirrors ``tresor-attest/go/attest.Verify``. Takes pre-fetched bytes,
+Mirrors ``attest/go/attest.Verify``. Takes pre-fetched bytes,
 returns a ``VerifiedTuple`` or raises an ``AttestationError`` subclass.
 No I/O happens here; the network code lives in :mod:`.transport`.
 """

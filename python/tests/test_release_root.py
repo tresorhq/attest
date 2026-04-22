@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from tresor_attest import load_bundled_release_root, parse_release_root
+from attest import load_bundled_release_root, parse_release_root
 
 
 def test_parse_release_root_skips_comments() -> None:

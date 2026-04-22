@@ -3,7 +3,7 @@ requires = ["hatchling>=1.18"]
 build-backend = "hatchling.build"
 
 [project]
-name = "tresor-attest"
+name = "tresorhq-attest"
 version = "0.1.0a1"
 description = "Verifier and httpx transport for the Tresor attested-API-pinning protocol (AMD SEV-SNP)."
 readme = "README.md"
@@ -47,17 +47,17 @@ dev = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/tresorhq/tresor-attest"
-Repository = "https://github.com/tresorhq/tresor-attest"
-Issues = "https://github.com/tresorhq/tresor-attest/issues"
+Homepage = "https://github.com/tresorhq/attest"
+Repository = "https://github.com/tresorhq/attest"
+Issues = "https://github.com/tresorhq/attest/issues"
 Specification = "https://github.com/tresorhq/platform/blob/main/docs/specs/proposed/attested-api-pinning.md"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/tresor_attest"]
+packages = ["src/attest"]
 
 [tool.hatch.build.targets.sdist]
 include = [
-    "src/tresor_attest",
+    "src/attest",
     "tests",
     "README.md",
     "LICENSE",
@@ -65,6 +65,7 @@ include = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]
 asyncio_mode = "auto"
 filterwarnings = ["error"]
 
@@ -78,4 +79,4 @@ select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
 [tool.mypy]
 python_version = "3.10"
 strict = true
-files = ["src/tresor_attest"]
+files = ["src/attest"]

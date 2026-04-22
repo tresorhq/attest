@@ -5,13 +5,13 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ed25519
 
-from tresor_attest import (
+from attest import (
     BundleExpiredError,
     BundleMalformedError,
     BundleSignatureError,
     SchemaMismatchError,
 )
-from tresor_attest._bundle import sign_bundle, verify_bundle
+from attest._bundle import sign_bundle, verify_bundle
 
 
 def test_verify_bundle_happy(bundle) -> None:  # type: ignore[no-untyped-def]

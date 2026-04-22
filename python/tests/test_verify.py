@@ -7,7 +7,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import ed25519
 
 from tests.conftest import SPKI_HEX, TAG_HEX, build_bundle, build_snp_report
-from tresor_attest import (
+from attest import (
     AMDRootMissingError,
     Envelope,
     IdentityTagNotAllowedError,
@@ -132,7 +132,7 @@ def test_verify_rejects_chain_with_wrong_root(chain, envelope_dict) -> None:  # 
     other_root_pem = other_root.public_bytes(serialization.Encoding.PEM).decode()
     # Build a bundle pinning the wrong root.
     priv = ed25519.Ed25519PrivateKey.generate()
-    from tresor_attest._bundle import sign_bundle
+    from attest._bundle import sign_bundle
 
     payload = {
         "schema": "tresor.trust-bundle/v1",
@@ -158,7 +158,7 @@ def test_verify_rejects_chain_with_wrong_root(chain, envelope_dict) -> None:  # 
 
 def test_verify_rejects_missing_amd_root(chain, envelope_dict) -> None:  # type: ignore[no-untyped-def]
     priv = ed25519.Ed25519PrivateKey.generate()
-    from tresor_attest._bundle import sign_bundle
+    from attest._bundle import sign_bundle
 
     now = datetime.now(timezone.utc)
     payload = {

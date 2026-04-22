@@ -4,7 +4,7 @@ On first use against a host, the transport:
 
 1. fetches ``GET <scheme>://<host>/attestation``
 2. fetches the JWS at ``trust_bundle_url``
-3. runs the spec §9.2 verifier (see :func:`tresor_attest.verify`)
+3. runs the spec §9.2 verifier (see :func:`attest.verify`)
 4. caches the verified tuple keyed on ``(host, tls_spki_sha256)``
 
 On subsequent requests the live TLS certificate's
@@ -187,7 +187,7 @@ class AttestedTransport(httpx.HTTPTransport, _BaseAttested):
 
     Example::
 
-        from tresor_attest import AttestedTransport
+        from attest import AttestedTransport
         client = httpx.Client(transport=AttestedTransport())
         client.get("https://api.trytresor.com/v1/models")
 

@@ -1,8 +1,8 @@
 /**
  * Pure-function implementation of the spec §9.2 verifier.
  *
- * Mirrors `tresor-attest/python/src/tresor_attest/_verify.py` and
- * `tresor-attest/go/attest/Verify`. Takes pre-fetched bytes, returns a
+ * Mirrors `attest (Python)/_verify.py` and
+ * `attest/go/attest/Verify`. Takes pre-fetched bytes, returns a
  * VerifiedTuple or throws an AttestationError subclass. No I/O happens
  * here; the network code lives in `./fetch.ts`.
  */

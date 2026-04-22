@@ -20,7 +20,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519
 from cryptography.x509.oid import NameOID
 
-from tresor_attest._snp import encode_report_signature
+from attest._snp import encode_report_signature
 
 # ── Constants the synthetic data has to satisfy ─────────────────────────
 
@@ -175,7 +175,7 @@ def build_bundle(
     issued_offset: timedelta = timedelta(minutes=-5),
     workload: str = WORKLOAD,
 ) -> SyntheticBundle:
-    from tresor_attest._bundle import sign_bundle
+    from attest._bundle import sign_bundle
 
     priv = ed25519.Ed25519PrivateKey.generate()
     pub = priv.public_key()

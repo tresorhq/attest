@@ -10,11 +10,11 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 def load_bundled_release_root() -> Ed25519PublicKey:
     """Return the Ed25519 public key bundled with this distribution.
 
-    The pubkey lives in ``tresor_attest/data/release-root.pub`` as raw
+    The pubkey lives in ``attest/data/release-root.pub`` as raw
     32-byte hex (non-comment lines, ``#``-prefixed lines ignored).
     """
     with resources.as_file(
-        resources.files("tresor_attest").joinpath("data/release-root.pub")
+        resources.files("attest").joinpath("data/release-root.pub")
     ) as path:
         text = path.read_text(encoding="utf-8")
     return parse_release_root(text)

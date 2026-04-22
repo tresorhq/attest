@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from tresor_attest import (
+from attest import (
     ENVELOPE_SCHEMA_V1,
     TRUST_BUNDLE_SCHEMA_V1,
     Envelope,

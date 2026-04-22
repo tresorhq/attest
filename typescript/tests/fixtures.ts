@@ -3,7 +3,7 @@
  * signed Ed25519 trust bundle. Generated at test time — no checked-in
  * binary blobs.
  *
- * Mirrors `tresor-attest/python/tests/conftest.py`.
+ * Mirrors `attest/python/tests/conftest.py`.
  */
 
 import {

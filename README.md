@@ -1,4 +1,4 @@
-# tresor-attest
+# attest
 
 Verifier libraries and CLI for the Tresor [attested API pinning][spec]
 protocol — proves your HTTPS endpoint is a specific binary running in an
@@ -8,11 +8,11 @@ AMD SEV-SNP confidential VM.
 
 ## Packages
 
-| Path            | Status | Purpose                                                            |
-| --------------- | ------ | ------------------------------------------------------------------ |
-| [`go/`]         | alpha  | Reference verifier library (used by `tresor-verify` CLI).          |
-| [`python/`]     | alpha  | `httpx` transport (`AttestedTransport`); PyPI `tresor-attest`.     |
-| [`typescript/`] | alpha  | `fetch` wrapper; npm `@tresorhq/attest` (Node ≥ 20, ESM, no deps). |
+| Path            | Distribution                              | Status |
+| --------------- | ----------------------------------------- | ------ |
+| [`go/`]         | `github.com/tresorhq/attest/go`           | alpha  |
+| [`python/`]     | PyPI `tresorhq-attest` (import `attest`)  | alpha  |
+| [`typescript/`] | npm `@tresorhq/attest` (Node ≥ 20, ESM)   | alpha  |
 
 [`go/`]: ./go
 [`python/`]: ./python

@@ -3,7 +3,7 @@
 Quick start::
 
     import httpx
-    from tresor_attest import AttestedTransport
+    from attest import AttestedTransport
 
     client = httpx.Client(transport=AttestedTransport())
     resp = client.get("https://api.trytresor.com/v1/models")

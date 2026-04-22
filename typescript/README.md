@@ -2,7 +2,7 @@
 
 [![npm](https://img.shields.io/npm/v/@tresorhq/attest.svg)](https://www.npmjs.com/package/@tresorhq/attest)
 [![Node](https://img.shields.io/node/v/@tresorhq/attest.svg)](https://www.npmjs.com/package/@tresorhq/attest)
-[![License](https://img.shields.io/npm/l/@tresorhq/attest.svg)](https://github.com/tresorhq/tresor-attest/blob/main/LICENSE)
+[![License](https://img.shields.io/npm/l/@tresorhq/attest.svg)](https://github.com/tresorhq/attest/blob/main/LICENSE)
 
 Verifier and `fetch` wrapper for the Tresor [attested-API-pinning
 protocol][spec]. Pin your Node.js client's HTTPS traffic to a specific
