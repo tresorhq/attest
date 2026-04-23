@@ -73,7 +73,6 @@ the repo).
 ```bash
 # 1. Bump the version.
 $EDITOR python/pyproject.toml          # bump [project].version
-$EDITOR python/CHANGES.md              # add a "## 0.X.Y — YYYY-MM-DD" entry
 
 # 2. Build + smoke-test locally.
 cd python
@@ -85,7 +84,7 @@ python -c "from attest import AttestedTransport; print('ok')"
 
 # 3. Commit, tag, push.
 cd ..
-git add python/pyproject.toml python/CHANGES.md
+git add python/pyproject.toml
 git commit -m "release: python tresorhq-attest 0.X.Y"
 git tag python/v0.X.Y
 git push origin main python/v0.X.Y
@@ -111,7 +110,6 @@ trusted-publishing).
 ```bash
 # 1. Bump the version.
 $EDITOR typescript/package.json        # bump "version"
-$EDITOR typescript/CHANGES.md          # add a "## 0.X.Y — YYYY-MM-DD" entry
 
 # 2. Refresh lockfile + smoke-test locally.
 cd typescript
@@ -122,7 +120,7 @@ npm pack --dry-run                     # sanity-check what ships
 
 # 3. Commit, tag, push.
 cd ..
-git add typescript/package.json typescript/package-lock.json typescript/CHANGES.md
+git add typescript/package.json typescript/package-lock.json
 git commit -m "release: @tresorhq/attest 0.X.Y"
 git tag typescript/v0.X.Y
 git push origin main typescript/v0.X.Y
