@@ -21,9 +21,11 @@ from __future__ import annotations
 from ._envelope import (
     ENVELOPE_SCHEMA_V1,
     TRUST_BUNDLE_SCHEMA_V1,
+    WORKLOAD_MANIFEST_SCHEMA_V1,
     Envelope,
     MinTCB,
     TrustBundle,
+    WorkloadManifest,
 )
 from ._errors import (
     AMDRootMissingError,
@@ -41,6 +43,10 @@ from ._errors import (
     SPKIMismatchError,
     TCBBelowFloorError,
     VCEKChainInvalidError,
+    WorkloadManifestMalformedError,
+    WorkloadManifestMismatchError,
+    WorkloadManifestSignatureInvalidError,
+    WorkloadManifestTagMismatchError,
 )
 from ._release_root import load_bundled_release_root, parse_release_root
 from ._verify import VerifiedTuple, verify
@@ -51,6 +57,7 @@ __version__ = "0.1.0a1"
 __all__ = [
     "ENVELOPE_SCHEMA_V1",
     "TRUST_BUNDLE_SCHEMA_V1",
+    "WORKLOAD_MANIFEST_SCHEMA_V1",
     "AMDRootMissingError",
     "AsyncAttestedTransport",
     "AttestationError",
@@ -72,6 +79,11 @@ __all__ = [
     "TrustBundle",
     "VCEKChainInvalidError",
     "VerifiedTuple",
+    "WorkloadManifest",
+    "WorkloadManifestMalformedError",
+    "WorkloadManifestMismatchError",
+    "WorkloadManifestSignatureInvalidError",
+    "WorkloadManifestTagMismatchError",
     "__version__",
     "load_bundled_release_root",
     "parse_release_root",

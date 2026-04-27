@@ -10,6 +10,7 @@ import {
 
 export const ENVELOPE_SCHEMA_V1 = "tresor.attestation/v1";
 export const TRUST_BUNDLE_SCHEMA_V1 = "tresor.trust-bundle/v1";
+export const WORKLOAD_MANIFEST_SCHEMA_V1 = "tresor.workload-identity/v1";
 
 /** The JSON returned by `GET /attestation` (spec §7). */
 export interface Envelope {
@@ -21,9 +22,21 @@ export interface Envelope {
   readonly tlsSpkiSha256: string;
   /** lowercase hex */
   readonly workloadIdentityTag: string;
+  /** Compact-JWS (EdDSA) of the workload identity manifest (spec §6). */
+  readonly workloadIdentityManifestJws: string;
   readonly trustBundleUrl: string;
   readonly issuedAt: string;
   readonly maxAgeSeconds: number;
+}
+
+/** Decoded payload of `workload_identity_manifest_jws` (spec §6). */
+export interface WorkloadManifest {
+  readonly schema: string;
+  readonly workload: string;
+  readonly version: string;
+  readonly imageDigest: string;
+  readonly binaryDigest: string;
+  readonly buildMetadata: Readonly<Record<string, unknown>>;
 }
 
 export interface MinTCB {
@@ -84,6 +97,10 @@ export function parseEnvelope(raw: unknown): Envelope {
         r["workload_identity_tag"],
         "workload_identity_tag",
       ).toLowerCase(),
+      workloadIdentityManifestJws: asString(
+        r["workload_identity_manifest_jws"],
+        "workload_identity_manifest_jws",
+      ),
       trustBundleUrl: asString(r["trust_bundle_url"], "trust_bundle_url"),
       issuedAt: asString(r["issued_at"], "issued_at"),
       maxAgeSeconds: asNumber(r["max_age_seconds"], "max_age_seconds"),

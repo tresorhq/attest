@@ -48,6 +48,7 @@ describe("parseEnvelope", () => {
         vcek_chain_pem: "",
         tls_spki_sha256: "",
         workload_identity_tag: "",
+        workload_identity_manifest_jws: "",
         trust_bundle_url: "",
         issued_at: "",
         max_age_seconds: 0,

@@ -74,6 +74,22 @@ class AMDRootMissingError(AttestationError):
     """Trust bundle is missing the ``amd_root_ca_pem`` field required for chain verification."""
 
 
+class WorkloadManifestSignatureInvalidError(AttestationError):
+    """Workload-identity manifest JWS signature does not verify under the release root key."""
+
+
+class WorkloadManifestTagMismatchError(AttestationError):
+    """``SHA-256(workload_identity_manifest_jws)`` does not equal the envelope's ``workload_identity_tag``."""
+
+
+class WorkloadManifestMismatchError(AttestationError):
+    """Manifest's ``workload`` field disagrees with the envelope's ``workload`` field."""
+
+
+class WorkloadManifestMalformedError(AttestationError):
+    """Workload-identity manifest JWS is unparseable or has bad header/payload."""
+
+
 __all__ = [
     "AMDRootMissingError",
     "AttestationError",
@@ -90,4 +106,8 @@ __all__ = [
     "SchemaMismatchError",
     "TCBBelowFloorError",
     "VCEKChainInvalidError",
+    "WorkloadManifestMalformedError",
+    "WorkloadManifestMismatchError",
+    "WorkloadManifestSignatureInvalidError",
+    "WorkloadManifestTagMismatchError",
 ]

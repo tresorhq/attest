@@ -31,15 +31,33 @@ const TrustBundleSchemaV1 = "tresor.trust-bundle/v1"
 
 // Envelope is the JSON returned by GET /attestation (spec §7).
 type Envelope struct {
-	Schema              string `json:"schema"`
-	Workload            string `json:"workload"`
-	SNPReportB64        string `json:"snp_report_b64"`
-	VCEKChainPEM        string `json:"vcek_chain_pem"`
-	TLSSPKISha256       string `json:"tls_spki_sha256"`
-	WorkloadIdentityTag string `json:"workload_identity_tag"`
-	TrustBundleURL      string `json:"trust_bundle_url"`
-	IssuedAt            string `json:"issued_at"`
-	MaxAgeSeconds       int    `json:"max_age_seconds"`
+	Schema                       string `json:"schema"`
+	Workload                     string `json:"workload"`
+	SNPReportB64                 string `json:"snp_report_b64"`
+	VCEKChainPEM                 string `json:"vcek_chain_pem"`
+	TLSSPKISha256                string `json:"tls_spki_sha256"`
+	WorkloadIdentityTag          string `json:"workload_identity_tag"`
+	// WorkloadIdentityManifestJWS is the release-root-signed manifest
+	// (compact-serialised JWS) whose SHA-256 equals WorkloadIdentityTag.
+	// See spec §5.1 / §6 (workload-bound-attestation).
+	WorkloadIdentityManifestJWS string `json:"workload_identity_manifest_jws"`
+	TrustBundleURL               string `json:"trust_bundle_url"`
+	IssuedAt                     string `json:"issued_at"`
+	MaxAgeSeconds                int    `json:"max_age_seconds"`
+}
+
+// WorkloadManifestSchemaV1 is the workload-identity manifest schema.
+const WorkloadManifestSchemaV1 = "tresor.workload-identity/v1"
+
+// WorkloadManifest is the JSON payload of the workload-identity JWS
+// (spec §5.1).
+type WorkloadManifest struct {
+	Schema        string         `json:"schema"`
+	Workload      string         `json:"workload"`
+	Version       string         `json:"version"`
+	ImageDigest   string         `json:"image_digest"`
+	BinaryDigest  string         `json:"binary_digest"`
+	BuildMetadata map[string]any `json:"build_metadata"`
 }
 
 // TrustBundle is the JSON payload of the JWS at trust_bundle_url (spec §8).
@@ -70,6 +88,10 @@ type VerifiedTuple struct {
 	WorkloadIdentityTag string
 	BundleVersion       int
 	BundleValidUntil    time.Time
+	// WorkloadManifest is the verified manifest payload extracted from
+	// Envelope.WorkloadIdentityManifestJWS. Callers should display
+	// Version + ImageDigest from here, NOT from the unverified envelope.
+	WorkloadManifest WorkloadManifest
 }
 
 // Sentinel errors so callers can branch programmatically (the SDK turns
@@ -89,6 +111,10 @@ var (
 	ErrVCEKChainInvalid       = errors.New("attest: VCEK certificate chain invalid")
 	ErrSNPReportSignature     = errors.New("attest: SNP report signature invalid")
 	ErrAMDRootMissing         = errors.New("attest: trust bundle missing amd_root_ca_pem")
+	ErrWorkloadManifestSignatureInvalid = errors.New("attest: workload identity manifest JWS signature invalid")
+	ErrWorkloadManifestTagMismatch      = errors.New("attest: workload identity manifest JWS hash != workload_identity_tag")
+	ErrWorkloadManifestMismatch         = errors.New("attest: workload identity manifest workload field != envelope workload")
+	ErrWorkloadManifestMalformed        = errors.New("attest: workload identity manifest JWS unparseable")
 )
 
 // Inputs bundles everything Verify needs.
@@ -171,6 +197,27 @@ func Verify(in Inputs) (*VerifiedTuple, error) {
 		return nil, fmt.Errorf("%w: tag=%s allowed=%v", ErrIdentityTagNotAllowed, in.Envelope.WorkloadIdentityTag, bundle.AllowedWorkloadIdentityTags)
 	}
 
+	// Step 7 / 7a / 7b: workload-identity manifest binding
+	// (spec workload-bound-attestation §6).
+	//
+	//   7  — verify JWS signature under release root (binds the manifest
+	//        to the same authority that signs the trust bundle).
+	//   7a — SHA-256(jws) == workload_identity_tag (binds the JWS bytes
+	//        to the tag the workload submitted; the tag is in turn bound
+	//        into REPORT_DATA, so the SNP report attests to *these*
+	//        signed bytes).
+	//   7b — manifest.workload == envelope.workload (a router image
+	//        cannot present an orchestrator manifest).
+	manifest, err := verifyWorkloadIdentityManifest(
+		in.Envelope.WorkloadIdentityManifestJWS,
+		in.Envelope.WorkloadIdentityTag,
+		in.Envelope.Workload,
+		in.ReleaseRootPubKey,
+	)
+	if err != nil {
+		return nil, err
+	}
+
 	// Step 4: TCB floor.
 	if tcb.BootLoader < bundle.MinTCB.BootLoader || tcb.SNP < bundle.MinTCB.SNP || tcb.Microcode < bundle.MinTCB.Microcode {
 		return nil, fmt.Errorf("%w: have boot_loader=%d snp=%d microcode=%d, want >= %d/%d/%d",
@@ -204,6 +251,7 @@ func Verify(in Inputs) (*VerifiedTuple, error) {
 		WorkloadIdentityTag: in.Envelope.WorkloadIdentityTag,
 		BundleVersion:       bundle.Version,
 		BundleValidUntil:    validUntil,
+		WorkloadManifest:    manifest,
 	}, nil
 }
 
@@ -273,6 +321,75 @@ func verifyBundleJWS(jws string, pub ed25519.PublicKey) (*TrustBundle, error) {
 		return nil, fmt.Errorf("%w: payload json: %v", ErrJWSParse, err)
 	}
 	return &bundle, nil
+}
+
+// verifyWorkloadIdentityManifest verifies the workload-identity JWS under
+// the release-root key, checks the tag binding, and checks the workload
+// claim. Mirrors spec workload-bound-attestation §6 steps 7 / 7a / 7b.
+//
+// The JWS uses EdDSA, same as the trust bundle, but emits its own error
+// class on signature failure so callers can distinguish the two.
+func verifyWorkloadIdentityManifest(jws, tagHex, envelopeWorkload string, pub ed25519.PublicKey) (WorkloadManifest, error) {
+	var empty WorkloadManifest
+	parts := strings.Split(strings.TrimSpace(jws), ".")
+	if len(parts) != 3 {
+		return empty, fmt.Errorf("%w: expected 3 dot-separated parts, got %d", ErrWorkloadManifestMalformed, len(parts))
+	}
+	headerB64, payloadB64, sigB64 := parts[0], parts[1], parts[2]
+
+	headerJSON, err := base64.RawURLEncoding.DecodeString(headerB64)
+	if err != nil {
+		return empty, fmt.Errorf("%w: header base64: %v", ErrWorkloadManifestMalformed, err)
+	}
+	var header struct {
+		Alg string `json:"alg"`
+	}
+	if err := json.Unmarshal(headerJSON, &header); err != nil {
+		return empty, fmt.Errorf("%w: header json: %v", ErrWorkloadManifestMalformed, err)
+	}
+	if header.Alg != "EdDSA" {
+		return empty, fmt.Errorf("%w: alg=%q", ErrWorkloadManifestMalformed, header.Alg)
+	}
+
+	sig, err := base64.RawURLEncoding.DecodeString(sigB64)
+	if err != nil {
+		return empty, fmt.Errorf("%w: sig base64: %v", ErrWorkloadManifestMalformed, err)
+	}
+	signingInput := []byte(headerB64 + "." + payloadB64)
+	if len(pub) != ed25519.PublicKeySize {
+		return empty, fmt.Errorf("%w: release-root key wrong size: %d", ErrWorkloadManifestSignatureInvalid, len(pub))
+	}
+	if !ed25519.Verify(pub, signingInput, sig) {
+		return empty, ErrWorkloadManifestSignatureInvalid
+	}
+
+	// Step 7a: SHA-256(jws bytes) must equal the envelope's tag.
+	gotTag := sha256.Sum256([]byte(jws))
+	wantTag, err := hex.DecodeString(tagHex)
+	if err != nil {
+		return empty, fmt.Errorf("%w: tag hex: %v", ErrWorkloadManifestTagMismatch, err)
+	}
+	if !equalBytes(gotTag[:], wantTag) {
+		return empty, fmt.Errorf("%w: sha256(jws)=%x tag=%x", ErrWorkloadManifestTagMismatch, gotTag[:], wantTag)
+	}
+
+	payloadJSON, err := base64.RawURLEncoding.DecodeString(payloadB64)
+	if err != nil {
+		return empty, fmt.Errorf("%w: payload base64: %v", ErrWorkloadManifestMalformed, err)
+	}
+	var manifest WorkloadManifest
+	if err := json.Unmarshal(payloadJSON, &manifest); err != nil {
+		return empty, fmt.Errorf("%w: payload json: %v", ErrWorkloadManifestMalformed, err)
+	}
+	if manifest.Schema != WorkloadManifestSchemaV1 {
+		return empty, fmt.Errorf("%w: manifest schema=%q want=%q", ErrSchemaMismatch, manifest.Schema, WorkloadManifestSchemaV1)
+	}
+
+	// Step 7b: workload claim must match the envelope's workload claim.
+	if manifest.Workload != envelopeWorkload {
+		return empty, fmt.Errorf("%w: manifest=%q envelope=%q", ErrWorkloadManifestMismatch, manifest.Workload, envelopeWorkload)
+	}
+	return manifest, nil
 }
 
 func containsFold(haystack []string, needle string) bool {

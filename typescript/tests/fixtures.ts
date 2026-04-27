@@ -203,13 +203,23 @@ export interface BuildBundleOptions {
   issuedOffsetMs?: number;
   workload?: string;
   amdRootCaPem?: string;
+  /** Reuse an existing release-root keypair instead of generating one. */
+  releaseRootPriv?: KeyObject;
+  releaseRootPub?: KeyObject;
 }
 
 export function buildBundle(
   chain: SyntheticChain,
   opts: BuildBundleOptions = {},
 ): SyntheticBundle {
-  const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+  let publicKey: KeyObject;
+  let privateKey: KeyObject;
+  if (opts.releaseRootPriv && opts.releaseRootPub) {
+    publicKey = opts.releaseRootPub;
+    privateKey = opts.releaseRootPriv;
+  } else {
+    ({ publicKey, privateKey } = generateKeyPairSync("ed25519"));
+  }
   const now = new Date();
   const issuedAt = new Date(
     now.getTime() + (opts.issuedOffsetMs ?? -5 * 60_000),
@@ -246,9 +256,58 @@ function toRfc3339Z(d: Date): string {
   return d.toISOString().replace(/\.\d{3}Z$/, "Z");
 }
 
+export interface SyntheticManifest {
+  jws: string;
+  tagHex: string;
+  payload: Record<string, unknown>;
+}
+
+export interface BuildManifestOptions {
+  workload?: string;
+  version?: string;
+  imageDigest?: string;
+  binaryDigest?: string;
+  buildMetadata?: Record<string, unknown>;
+}
+
+export function buildManifest(
+  privateKey: KeyObject,
+  opts: BuildManifestOptions = {},
+): SyntheticManifest {
+  const payload: Record<string, unknown> = {
+    schema: "tresor.workload-identity/v1",
+    workload: opts.workload ?? WORKLOAD,
+    version: opts.version ?? "v1.42.3",
+    image_digest: opts.imageDigest ?? `sha256:${"a".repeat(64)}`,
+    binary_digest: opts.binaryDigest ?? `sha256:${"b".repeat(64)}`,
+    build_metadata: opts.buildMetadata ?? {
+      git_commit: "abc123",
+      built_at: "2026-01-01T00:00:00Z",
+    },
+  };
+  // Reuse signBundle: same EdDSA compact-JWS shape applies to the manifest.
+  const jws = signBundle(payload, privateKey);
+  const tagHex = createHash("sha256")
+    .update(Buffer.from(jws, "ascii"))
+    .digest("hex");
+  return { jws, tagHex, payload };
+}
+
+/** Default placeholder manifest used by tests that don't run `verify()`. */
+const DEFAULT_MANIFEST_JWS = (() => {
+  const { privateKey } = generateKeyPairSync("ed25519");
+  return signBundle({ schema: "tresor.workload-identity/v1" }, privateKey);
+})();
+
+export interface EnvelopeDictOptions {
+  tagHex?: string;
+  manifestJws?: string;
+}
+
 export function envelopeDict(
   chain: SyntheticChain,
   report: SyntheticReport,
+  opts: EnvelopeDictOptions = {},
 ): Record<string, unknown> {
   return {
     schema: "tresor.attestation/v1",
@@ -256,10 +315,44 @@ export function envelopeDict(
     snp_report_b64: Buffer.from(report.raw).toString("base64"),
     vcek_chain_pem: chain.chainPem,
     tls_spki_sha256: SPKI_HEX,
-    workload_identity_tag: TAG_HEX,
+    workload_identity_tag: opts.tagHex ?? TAG_HEX,
+    workload_identity_manifest_jws: opts.manifestJws ?? DEFAULT_MANIFEST_JWS,
     trust_bundle_url: TRUST_BUNDLE_URL,
     issued_at: toRfc3339Z(new Date()),
     max_age_seconds: 600,
+  };
+}
+
+export interface VerifyScenario {
+  bundle: SyntheticBundle;
+  manifest: SyntheticManifest;
+  releaseRootPub: KeyObject;
+  releaseRootPriv: KeyObject;
+}
+
+/**
+ * Convenience helper for tests that need a fully-consistent
+ * release-root / manifest / bundle triple. Pass the result's
+ * `manifest.tagHex` to `buildSnpReport`/`envelopeDict`.
+ */
+export function setupRelease(
+  chain: SyntheticChain,
+  bundleOpts: BuildBundleOptions = {},
+  manifestOpts: BuildManifestOptions = {},
+): VerifyScenario {
+  const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+  const manifest = buildManifest(privateKey, manifestOpts);
+  const bundle = buildBundle(chain, {
+    tagHex: manifest.tagHex,
+    releaseRootPriv: privateKey,
+    releaseRootPub: publicKey,
+    ...bundleOpts,
+  });
+  return {
+    bundle,
+    manifest,
+    releaseRootPub: publicKey,
+    releaseRootPriv: privateKey,
   };
 }
 

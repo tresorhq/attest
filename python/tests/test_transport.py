@@ -8,6 +8,7 @@ from tests.conftest import SPKI_HEX
 from attest import (
     BundleMalformedError,
     EnvelopeMalformedError,
+    WorkloadManifest,
 )
 from attest.transport import (
     AsyncAttestedTransport,
@@ -91,6 +92,13 @@ def test_cache_evicts_expired_entries() -> None:
         workload_identity_tag="cc" * 32,
         bundle_version=1,
         bundle_valid_until=datetime.now(timezone.utc) - timedelta(seconds=1),
+        workload_manifest=WorkloadManifest(
+            schema="tresor.workload-identity/v1",
+            workload="router",
+            version="v0",
+            image_digest="sha256:" + "0" * 64,
+            binary_digest="sha256:" + "0" * 64,
+        ),
     )
     key = _CacheKey(host="h", port=443, spki_hash=b"\x01" * 32)
     cache.put(key, expired)

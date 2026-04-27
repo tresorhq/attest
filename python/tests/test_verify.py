@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ed25519
 
-from tests.conftest import SPKI_HEX, TAG_HEX, build_bundle, build_snp_report
+from tests.conftest import SPKI_HEX, build_bundle, build_manifest, build_snp_report
 from attest import (
     AMDRootMissingError,
     Envelope,
@@ -16,6 +16,9 @@ from attest import (
     SPKIMismatchError,
     TCBBelowFloorError,
     VCEKChainInvalidError,
+    WorkloadManifestMismatchError,
+    WorkloadManifestSignatureInvalidError,
+    WorkloadManifestTagMismatchError,
     verify,
 )
 
@@ -33,8 +36,10 @@ def test_verify_happy_path(envelope_dict, bundle) -> None:  # type: ignore[no-un
         live_tls_spki=_spki(),
     )
     assert tup.measurement == "ab" * 48
-    assert tup.workload_identity_tag == "22" * 32
+    assert tup.workload_identity_tag == env.workload_identity_tag
     assert tup.bundle_version == 1
+    assert tup.workload_manifest.workload == "router"
+    assert tup.workload_manifest.version == "v1.42.3"
 
 
 def test_verify_rejects_spki_mismatch(envelope_dict, bundle) -> None:  # type: ignore[no-untyped-def]
@@ -48,8 +53,13 @@ def test_verify_rejects_spki_mismatch(envelope_dict, bundle) -> None:  # type: i
         )
 
 
-def test_verify_rejects_measurement_not_allowlisted(chain, envelope_dict) -> None:  # type: ignore[no-untyped-def]
-    bundle = build_bundle(chain, measurement_hex="cd" * 48)
+def test_verify_rejects_measurement_not_allowlisted(chain, envelope_dict, manifest, release_root_priv) -> None:  # type: ignore[no-untyped-def]
+    bundle = build_bundle(
+        chain,
+        measurement_hex="cd" * 48,
+        tag_hex=manifest.tag_hex,
+        release_root_priv=release_root_priv,
+    )
     env = Envelope.from_dict(envelope_dict)
     with pytest.raises(MeasurementNotAllowedError):
         verify(
@@ -60,8 +70,8 @@ def test_verify_rejects_measurement_not_allowlisted(chain, envelope_dict) -> Non
         )
 
 
-def test_verify_rejects_identity_tag_not_allowlisted(chain, envelope_dict) -> None:  # type: ignore[no-untyped-def]
-    bundle = build_bundle(chain, tag_hex="ee" * 32)
+def test_verify_rejects_identity_tag_not_allowlisted(chain, envelope_dict, release_root_priv) -> None:  # type: ignore[no-untyped-def]
+    bundle = build_bundle(chain, tag_hex="ee" * 32, release_root_priv=release_root_priv)
     env = Envelope.from_dict(envelope_dict)
     with pytest.raises(IdentityTagNotAllowedError):
         verify(
@@ -72,8 +82,13 @@ def test_verify_rejects_identity_tag_not_allowlisted(chain, envelope_dict) -> No
         )
 
 
-def test_verify_rejects_tcb_below_floor(chain, envelope_dict) -> None:  # type: ignore[no-untyped-def]
-    bundle = build_bundle(chain, snp_min=99)  # default report has snp_tcb=5
+def test_verify_rejects_tcb_below_floor(chain, envelope_dict, manifest, release_root_priv) -> None:  # type: ignore[no-untyped-def]
+    bundle = build_bundle(
+        chain,
+        snp_min=99,
+        tag_hex=manifest.tag_hex,
+        release_root_priv=release_root_priv,
+    )  # default report has snp_tcb=5
     env = Envelope.from_dict(envelope_dict)
     with pytest.raises(TCBBelowFloorError):
         verify(
@@ -84,16 +99,17 @@ def test_verify_rejects_tcb_below_floor(chain, envelope_dict) -> None:  # type: 
         )
 
 
-def test_verify_rejects_report_data_mismatch(chain, bundle) -> None:  # type: ignore[no-untyped-def]
+def test_verify_rejects_report_data_mismatch(chain, bundle, manifest) -> None:  # type: ignore[no-untyped-def]
     # Report bound to the WRONG spki.
-    bad_report = build_snp_report(chain, spki_hex="ff" * 32)
+    bad_report = build_snp_report(chain, spki_hex="ff" * 32, tag_hex=manifest.tag_hex)
     envelope_dict = {
         "schema": "tresor.attestation/v1",
         "workload": "router",
         "snp_report_b64": base64.b64encode(bad_report.raw).decode(),
         "vcek_chain_pem": chain.chain_pem,
         "tls_spki_sha256": SPKI_HEX,  # but envelope still claims the original
-        "workload_identity_tag": TAG_HEX,
+        "workload_identity_tag": manifest.tag_hex,
+        "workload_identity_manifest_jws": manifest.jws,
         "trust_bundle_url": "https://t.example/api/router.json",
         "issued_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
         "max_age_seconds": 600,
@@ -108,7 +124,7 @@ def test_verify_rejects_report_data_mismatch(chain, bundle) -> None:  # type: ig
         )
 
 
-def test_verify_rejects_chain_with_wrong_root(chain, envelope_dict) -> None:  # type: ignore[no-untyped-def]
+def test_verify_rejects_chain_with_wrong_root(chain, envelope_dict, manifest, release_root_priv) -> None:  # type: ignore[no-untyped-def]
     # Bundle has a different self-signed root than the one that issued the chain.
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes, serialization
@@ -130,8 +146,8 @@ def test_verify_rejects_chain_with_wrong_root(chain, envelope_dict) -> None:  # 
         .sign(other_root_key, hashes.SHA384())
     )
     other_root_pem = other_root.public_bytes(serialization.Encoding.PEM).decode()
-    # Build a bundle pinning the wrong root.
-    priv = ed25519.Ed25519PrivateKey.generate()
+    # Build a bundle pinning the wrong root, signed under the *same*
+    # release-root key the manifest in envelope_dict is bound to.
     from attest._bundle import sign_bundle
 
     payload = {
@@ -141,23 +157,22 @@ def test_verify_rejects_chain_with_wrong_root(chain, envelope_dict) -> None:  # 
         "issued_at": now.isoformat().replace("+00:00", "Z"),
         "valid_until": (now + timedelta(days=30)).isoformat().replace("+00:00", "Z"),
         "allowed_hw_measurements": ["ab" * 48],
-        "allowed_workload_identity_tags": [TAG_HEX],
+        "allowed_workload_identity_tags": [manifest.tag_hex],
         "min_tcb": {"boot_loader": 0, "snp": 0, "microcode": 0},
         "amd_root_ca_pem": other_root_pem,
     }
-    jws = sign_bundle(payload, priv)
+    jws = sign_bundle(payload, release_root_priv)
     env = Envelope.from_dict(envelope_dict)
     with pytest.raises(VCEKChainInvalidError):
         verify(
             envelope=env,
             bundle_jws=jws,
-            release_root_pubkey=priv.public_key(),
+            release_root_pubkey=release_root_priv.public_key(),
             live_tls_spki=_spki(),
         )
 
 
-def test_verify_rejects_missing_amd_root(chain, envelope_dict) -> None:  # type: ignore[no-untyped-def]
-    priv = ed25519.Ed25519PrivateKey.generate()
+def test_verify_rejects_missing_amd_root(chain, envelope_dict, manifest, release_root_priv) -> None:  # type: ignore[no-untyped-def]
     from attest._bundle import sign_bundle
 
     now = datetime.now(timezone.utc)
@@ -168,17 +183,17 @@ def test_verify_rejects_missing_amd_root(chain, envelope_dict) -> None:  # type:
         "issued_at": now.isoformat().replace("+00:00", "Z"),
         "valid_until": (now + timedelta(days=30)).isoformat().replace("+00:00", "Z"),
         "allowed_hw_measurements": ["ab" * 48],
-        "allowed_workload_identity_tags": [TAG_HEX],
+        "allowed_workload_identity_tags": [manifest.tag_hex],
         "min_tcb": {"boot_loader": 0, "snp": 0, "microcode": 0},
         "amd_root_ca_pem": "",
     }
-    jws = sign_bundle(payload, priv)
+    jws = sign_bundle(payload, release_root_priv)
     env = Envelope.from_dict(envelope_dict)
     with pytest.raises(AMDRootMissingError):
         verify(
             envelope=env,
             bundle_jws=jws,
-            release_root_pubkey=priv.public_key(),
+            release_root_pubkey=release_root_priv.public_key(),
             live_tls_spki=_spki(),
         )
 
@@ -193,3 +208,69 @@ def test_verify_skip_chain_still_runs_other_steps(envelope_dict, bundle) -> None
         skip_chain_verify=True,
     )
     assert tup.measurement == "ab" * 48
+
+
+def test_verify_rejects_workload_manifest_signature_invalid(
+    chain, envelope_dict, release_root_priv
+) -> None:  # type: ignore[no-untyped-def]
+    # Sign a manifest under an unrelated key but make tag/REPORT_DATA/bundle
+    # consistent so only the signature check fails.
+    from cryptography.hazmat.primitives.asymmetric import ed25519 as _ed
+
+    bogus_priv = _ed.Ed25519PrivateKey.generate()
+    bogus = build_manifest(bogus_priv)
+    bad_report = build_snp_report(chain, tag_hex=bogus.tag_hex)
+    envelope_dict["snp_report_b64"] = base64.b64encode(bad_report.raw).decode()
+    envelope_dict["workload_identity_tag"] = bogus.tag_hex
+    envelope_dict["workload_identity_manifest_jws"] = bogus.jws
+    bundle = build_bundle(chain, tag_hex=bogus.tag_hex, release_root_priv=release_root_priv)
+    env = Envelope.from_dict(envelope_dict)
+    with pytest.raises(WorkloadManifestSignatureInvalidError):
+        verify(
+            envelope=env,
+            bundle_jws=bundle.jws,
+            release_root_pubkey=bundle.release_root_pubkey,
+            live_tls_spki=_spki(),
+        )
+
+
+def test_verify_rejects_workload_manifest_tag_mismatch(
+    chain, envelope_dict, manifest, release_root_priv
+) -> None:  # type: ignore[no-untyped-def]
+    # Lie about the tag (envelope tag and bundle allowlist agree, but
+    # SHA-256(jws) != tag).
+    import hashlib as _h
+
+    bogus_tag = _h.sha256(b"not the real jws").hexdigest()
+    bad_report = build_snp_report(chain, tag_hex=bogus_tag)
+    envelope_dict["snp_report_b64"] = base64.b64encode(bad_report.raw).decode()
+    envelope_dict["workload_identity_tag"] = bogus_tag
+    bundle = build_bundle(chain, tag_hex=bogus_tag, release_root_priv=release_root_priv)
+    env = Envelope.from_dict(envelope_dict)
+    with pytest.raises(WorkloadManifestTagMismatchError):
+        verify(
+            envelope=env,
+            bundle_jws=bundle.jws,
+            release_root_pubkey=bundle.release_root_pubkey,
+            live_tls_spki=_spki(),
+        )
+
+
+def test_verify_rejects_workload_manifest_role_mismatch(
+    chain, envelope_dict, release_root_priv
+) -> None:  # type: ignore[no-untyped-def]
+    # Manifest claims workload="orchestrator" but envelope says "router".
+    other = build_manifest(release_root_priv, workload="orchestrator")
+    bad_report = build_snp_report(chain, tag_hex=other.tag_hex)
+    envelope_dict["snp_report_b64"] = base64.b64encode(bad_report.raw).decode()
+    envelope_dict["workload_identity_tag"] = other.tag_hex
+    envelope_dict["workload_identity_manifest_jws"] = other.jws
+    bundle = build_bundle(chain, tag_hex=other.tag_hex, release_root_priv=release_root_priv)
+    env = Envelope.from_dict(envelope_dict)
+    with pytest.raises(WorkloadManifestMismatchError):
+        verify(
+            envelope=env,
+            bundle_jws=bundle.jws,
+            release_root_pubkey=bundle.release_root_pubkey,
+            live_tls_spki=_spki(),
+        )

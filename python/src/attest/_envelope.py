@@ -11,6 +11,7 @@ from ._errors import BundleMalformedError, EnvelopeMalformedError, SchemaMismatc
 
 ENVELOPE_SCHEMA_V1 = "tresor.attestation/v1"
 TRUST_BUNDLE_SCHEMA_V1 = "tresor.trust-bundle/v1"
+WORKLOAD_MANIFEST_SCHEMA_V1 = "tresor.workload-identity/v1"
 
 
 @dataclass(frozen=True, slots=True)
@@ -23,6 +24,7 @@ class Envelope:
     vcek_chain_pem: str
     tls_spki_sha256: str  # lowercase hex
     workload_identity_tag: str  # lowercase hex
+    workload_identity_manifest_jws: str
     trust_bundle_url: str
     issued_at: str
     max_age_seconds: int
@@ -37,6 +39,7 @@ class Envelope:
                 vcek_chain_pem=str(raw["vcek_chain_pem"]),
                 tls_spki_sha256=str(raw["tls_spki_sha256"]).lower(),
                 workload_identity_tag=str(raw["workload_identity_tag"]).lower(),
+                workload_identity_manifest_jws=str(raw["workload_identity_manifest_jws"]),
                 trust_bundle_url=str(raw["trust_bundle_url"]),
                 issued_at=str(raw["issued_at"]),
                 max_age_seconds=int(raw["max_age_seconds"]),
@@ -48,6 +51,32 @@ class Envelope:
                 f"envelope schema {env.schema!r} != {ENVELOPE_SCHEMA_V1!r}"
             )
         return env
+
+
+@dataclass(frozen=True, slots=True)
+class WorkloadManifest:
+    """The JSON payload of the workload-identity JWS (spec §5.1)."""
+
+    schema: str
+    workload: str
+    version: str
+    image_digest: str
+    binary_digest: str
+    build_metadata: Mapping[str, Any] = field(default_factory=dict)
+
+    @classmethod
+    def from_dict(cls, raw: Mapping[str, Any]) -> WorkloadManifest:
+        try:
+            return cls(
+                schema=str(raw["schema"]),
+                workload=str(raw["workload"]),
+                version=str(raw["version"]),
+                image_digest=str(raw["image_digest"]),
+                binary_digest=str(raw["binary_digest"]),
+                build_metadata=dict(raw.get("build_metadata", {})),
+            )
+        except (KeyError, TypeError, ValueError) as exc:
+            raise EnvelopeMalformedError(f"workload manifest: {exc}") from exc
 
 
 @dataclass(frozen=True, slots=True)

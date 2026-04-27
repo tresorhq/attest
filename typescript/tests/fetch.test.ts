@@ -8,10 +8,10 @@ import { describe, expect, it } from "vitest";
 import { createAttestedFetch } from "../src/index.js";
 
 import {
-  buildBundle,
   buildChain,
   buildSnpReport,
   envelopeDict,
+  setupRelease,
   SPKI_HEX,
   TRUST_BUNDLE_URL,
 } from "./fixtures.js";
@@ -42,9 +42,12 @@ function fakeFetch(routes: Map<string, FakeRoute>): typeof fetch {
 describe("createAttestedFetch", () => {
   it("verifies on first call and caches", async () => {
     const chain = await buildChain();
-    const report = buildSnpReport(chain);
-    const bundle = buildBundle(chain);
-    const env = envelopeDict(chain, report);
+    const { bundle, manifest, releaseRootPub } = setupRelease(chain);
+    const report = buildSnpReport(chain, { tagHex: manifest.tagHex });
+    const env = envelopeDict(chain, report, {
+      tagHex: manifest.tagHex,
+      manifestJws: manifest.jws,
+    });
     env["trust_bundle_url"] = TRUST_BUNDLE_URL;
 
     const routes = new Map<string, FakeRoute>([
@@ -57,7 +60,7 @@ describe("createAttestedFetch", () => {
     ]);
 
     const f = createAttestedFetch({
-      releaseRootPubKey: bundle.releaseRootPubKey,
+      releaseRootPubKey: releaseRootPub,
       fetchImpl: fakeFetch(routes),
       spkiExtractor: async () => Buffer.from(SPKI_HEX, "hex"),
     });
@@ -86,9 +89,12 @@ describe("createAttestedFetch", () => {
 
   it("propagates SPKIMismatchError when peer cert disagrees with envelope", async () => {
     const chain = await buildChain();
-    const report = buildSnpReport(chain);
-    const bundle = buildBundle(chain);
-    const env = envelopeDict(chain, report);
+    const { bundle, manifest, releaseRootPub } = setupRelease(chain);
+    const report = buildSnpReport(chain, { tagHex: manifest.tagHex });
+    const env = envelopeDict(chain, report, {
+      tagHex: manifest.tagHex,
+      manifestJws: manifest.jws,
+    });
 
     const routes = new Map<string, FakeRoute>([
       ["https://api.example.test/attestation", { body: JSON.stringify(env) }],
@@ -96,7 +102,7 @@ describe("createAttestedFetch", () => {
     ]);
 
     const f = createAttestedFetch({
-      releaseRootPubKey: bundle.releaseRootPubKey,
+      releaseRootPubKey: releaseRootPub,
       fetchImpl: fakeFetch(routes),
       spkiExtractor: async () => Buffer.alloc(32, 0xff), // wrong SPKI
     });
@@ -108,9 +114,12 @@ describe("createAttestedFetch", () => {
 
   it("supports {jws: ...} JSON-wrapped bundle bodies", async () => {
     const chain = await buildChain();
-    const report = buildSnpReport(chain);
-    const bundle = buildBundle(chain);
-    const env = envelopeDict(chain, report);
+    const { bundle, manifest, releaseRootPub } = setupRelease(chain);
+    const report = buildSnpReport(chain, { tagHex: manifest.tagHex });
+    const env = envelopeDict(chain, report, {
+      tagHex: manifest.tagHex,
+      manifestJws: manifest.jws,
+    });
 
     const routes = new Map<string, FakeRoute>([
       ["https://api.example.test/attestation", { body: JSON.stringify(env) }],
@@ -119,7 +128,7 @@ describe("createAttestedFetch", () => {
     ]);
 
     const f = createAttestedFetch({
-      releaseRootPubKey: bundle.releaseRootPubKey,
+      releaseRootPubKey: releaseRootPub,
       fetchImpl: fakeFetch(routes),
       spkiExtractor: async () => Buffer.from(SPKI_HEX, "hex"),
     });

@@ -64,3 +64,19 @@ export class ReportDataMismatchError extends AttestationError {
 export class SPKIMismatchError extends AttestationError {
   override name = "SPKIMismatchError";
 }
+
+export class WorkloadManifestSignatureInvalidError extends AttestationError {
+  override name = "WorkloadManifestSignatureInvalidError";
+}
+
+export class WorkloadManifestTagMismatchError extends AttestationError {
+  override name = "WorkloadManifestTagMismatchError";
+}
+
+export class WorkloadManifestMismatchError extends AttestationError {
+  override name = "WorkloadManifestMismatchError";
+}
+
+export class WorkloadManifestMalformedError extends AttestationError {
+  override name = "WorkloadManifestMalformedError";
+}

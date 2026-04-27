@@ -163,6 +163,47 @@ class SyntheticBundle:
     release_root_privkey: ed25519.Ed25519PrivateKey
 
 
+@pytest.fixture
+def release_root_priv() -> ed25519.Ed25519PrivateKey:
+    """Single release-root keypair shared across bundle + manifest fixtures."""
+    return ed25519.Ed25519PrivateKey.generate()
+
+
+@dataclass
+class SyntheticManifest:
+    jws: str
+    tag_hex: str
+    payload: dict
+
+
+def build_manifest(
+    priv: ed25519.Ed25519PrivateKey,
+    *,
+    workload: str = WORKLOAD,
+    version: str = "v1.42.3",
+    image_digest: str = "sha256:" + "0e" * 32,
+    binary_digest: str = "sha256:" + "a1" * 32,
+) -> SyntheticManifest:
+    from attest._bundle import sign_bundle  # reuse: same EdDSA JWS shape
+
+    payload = {
+        "schema": "tresor.workload-identity/v1",
+        "workload": workload,
+        "version": version,
+        "image_digest": image_digest,
+        "binary_digest": binary_digest,
+        "build_metadata": {"git_commit": "f00ba7", "builder": "tests"},
+    }
+    jws = sign_bundle(payload, priv)
+    tag = hashlib.sha256(jws.encode("ascii")).hexdigest()
+    return SyntheticManifest(jws=jws, tag_hex=tag, payload=payload)
+
+
+@pytest.fixture
+def manifest(release_root_priv: ed25519.Ed25519PrivateKey) -> SyntheticManifest:
+    return build_manifest(release_root_priv)
+
+
 def build_bundle(
     chain: SyntheticChain,
     *,
@@ -174,10 +215,11 @@ def build_bundle(
     microcode_min: int = 0,
     issued_offset: timedelta = timedelta(minutes=-5),
     workload: str = WORKLOAD,
+    release_root_priv: ed25519.Ed25519PrivateKey | None = None,
 ) -> SyntheticBundle:
     from attest._bundle import sign_bundle
 
-    priv = ed25519.Ed25519PrivateKey.generate()
+    priv = release_root_priv or ed25519.Ed25519PrivateKey.generate()
     pub = priv.public_key()
     now = datetime.now(timezone.utc)
     payload = {
@@ -206,19 +248,28 @@ def build_bundle(
 
 
 @pytest.fixture
-def bundle(chain: SyntheticChain) -> SyntheticBundle:
-    return build_bundle(chain)
+def bundle(
+    chain: SyntheticChain,
+    release_root_priv: ed25519.Ed25519PrivateKey,
+    manifest: SyntheticManifest,
+) -> SyntheticBundle:
+    return build_bundle(chain, tag_hex=manifest.tag_hex, release_root_priv=release_root_priv)
 
 
 @pytest.fixture
-def envelope_dict(chain: SyntheticChain, snp_report: SyntheticReport) -> dict:
+def envelope_dict(
+    chain: SyntheticChain,
+    manifest: SyntheticManifest,
+) -> dict:
+    snp_report = build_snp_report(chain, tag_hex=manifest.tag_hex)
     return {
         "schema": "tresor.attestation/v1",
         "workload": WORKLOAD,
         "snp_report_b64": base64.b64encode(snp_report.raw).decode("ascii"),
         "vcek_chain_pem": chain.chain_pem,
         "tls_spki_sha256": SPKI_HEX,
-        "workload_identity_tag": TAG_HEX,
+        "workload_identity_tag": manifest.tag_hex,
+        "workload_identity_manifest_jws": manifest.jws,
         "trust_bundle_url": TRUST_BUNDLE_URL,
         "issued_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
         "max_age_seconds": 600,

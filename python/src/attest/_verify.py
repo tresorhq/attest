@@ -17,7 +17,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from cryptography.x509 import Certificate, load_pem_x509_certificates
 
 from ._bundle import verify_bundle
-from ._envelope import Envelope
+from ._envelope import Envelope, WorkloadManifest
 from ._errors import (
     AMDRootMissingError,
     EnvelopeMalformedError,
@@ -29,6 +29,7 @@ from ._errors import (
     TCBBelowFloorError,
     VCEKChainInvalidError,
 )
+from ._manifest import verify_workload_manifest
 from ._snp import measurement, report_data, reported_tcb, verify_report_signature
 
 
@@ -46,6 +47,7 @@ class VerifiedTuple:
     workload_identity_tag: str
     bundle_version: int
     bundle_valid_until: datetime
+    workload_manifest: WorkloadManifest
 
 
 def verify(
@@ -120,6 +122,15 @@ def verify(
             f"allowlist ({len(bundle.allowed_workload_identity_tags)} entries)"
         )
 
+    # Step 7 / 7a / 7b: workload-identity manifest binding
+    # (spec workload-bound-attestation §6).
+    workload_manifest = verify_workload_manifest(
+        envelope.workload_identity_manifest_jws,
+        envelope.workload_identity_tag,
+        envelope.workload,
+        release_root_pubkey,
+    )
+
     # Step 6: TCB floor.
     if (
         tcb.boot_loader < bundle.min_tcb.boot_loader
@@ -156,6 +167,7 @@ def verify(
         workload_identity_tag=envelope.workload_identity_tag,
         bundle_version=bundle.version,
         bundle_valid_until=bundle.valid_until,
+        workload_manifest=workload_manifest,
     )
 
 

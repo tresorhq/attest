@@ -8,11 +8,13 @@ export const VERSION = "0.1.0-alpha.1";
 export {
   ENVELOPE_SCHEMA_V1,
   TRUST_BUNDLE_SCHEMA_V1,
+  WORKLOAD_MANIFEST_SCHEMA_V1,
   parseEnvelope,
   parseTrustBundle,
   type Envelope,
   type MinTCB,
   type TrustBundle,
+  type WorkloadManifest,
 } from "./envelope.js";
 
 export {
@@ -31,7 +33,13 @@ export {
   SPKIMismatchError,
   TCBBelowFloorError,
   VCEKChainInvalidError,
+  WorkloadManifestMalformedError,
+  WorkloadManifestMismatchError,
+  WorkloadManifestSignatureInvalidError,
+  WorkloadManifestTagMismatchError,
 } from "./errors.js";
+
+export { verifyWorkloadManifest } from "./manifest.js";
 
 export { loadBundledReleaseRoot, parseReleaseRoot } from "./releaseRoot.js";
 

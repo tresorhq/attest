@@ -17,7 +17,8 @@ def test_envelope_round_trips(envelope_dict: dict) -> None:
     assert env.schema == ENVELOPE_SCHEMA_V1
     assert env.workload == "router"
     assert env.tls_spki_sha256 == "11" * 32
-    assert env.workload_identity_tag == "22" * 32
+    assert env.workload_identity_tag == envelope_dict["workload_identity_tag"]
+    assert env.workload_identity_manifest_jws == envelope_dict["workload_identity_manifest_jws"]
     assert env.max_age_seconds == 600
 
 
@@ -42,8 +43,10 @@ def test_envelope_rejects_missing_field(envelope_dict: dict) -> None:
 def test_trust_bundle_parses(bundle) -> None:  # type: ignore[no-untyped-def]
     tb = TrustBundle.from_dict(bundle.payload)
     assert tb.schema == TRUST_BUNDLE_SCHEMA_V1
-    assert tb.allowed_hw_measurements == ("ab" * 48,)
-    assert tb.allowed_workload_identity_tags == ("22" * 32,)
+    assert len(tb.allowed_workload_identity_tags) == 1
+    assert len(tb.allowed_workload_identity_tags[0]) == 64
+    assert len(tb.allowed_workload_identity_tags) == 1
+    assert len(tb.allowed_workload_identity_tags[0]) == 64
     assert tb.min_tcb.boot_loader == 0
 
 

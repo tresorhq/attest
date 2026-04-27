@@ -10,7 +10,7 @@
 import { createHash, type KeyObject, X509Certificate } from "node:crypto";
 
 import { verifyBundle } from "./bundle.js";
-import type { Envelope } from "./envelope.js";
+import type { Envelope, WorkloadManifest } from "./envelope.js";
 import {
   AMDRootMissingError,
   EnvelopeMalformedError,
@@ -22,6 +22,7 @@ import {
   TCBBelowFloorError,
   VCEKChainInvalidError,
 } from "./errors.js";
+import { verifyWorkloadManifest } from "./manifest.js";
 import {
   measurement as snpMeasurement,
   reportData as snpReportData,
@@ -35,6 +36,7 @@ export interface VerifiedTuple {
   readonly workloadIdentityTag: string;
   readonly bundleVersion: number;
   readonly bundleValidUntil: Date;
+  readonly workloadManifest: WorkloadManifest;
 }
 
 export interface VerifyOptions {
@@ -103,6 +105,14 @@ export function verify(
     );
   }
 
+  // Step 5b (spec §6 step 7 / 7a / 7b): workload identity manifest.
+  const workloadManifest = verifyWorkloadManifest(
+    envelope.workloadIdentityManifestJws,
+    envelope.workloadIdentityTag,
+    envelope.workload,
+    releaseRootPubKey,
+  );
+
   // Step 6: TCB floor.
   if (
     tcb.bootLoader < bundle.minTcb.bootLoader ||
@@ -153,6 +163,7 @@ export function verify(
     workloadIdentityTag: envelope.workloadIdentityTag,
     bundleVersion: bundle.version,
     bundleValidUntil: bundle.validUntil,
+    workloadManifest,
   };
 }
 
