@@ -93,7 +93,7 @@ def test_cache_evicts_expired_entries() -> None:
         bundle_version=1,
         bundle_valid_until=datetime.now(timezone.utc) - timedelta(seconds=1),
         workload_manifest=WorkloadManifest(
-            schema="tresor.workload-identity/v1",
+            schema="workload-identity/v1",
             workload="router",
             version="v0",
             image_digest="sha256:" + "0" * 64,

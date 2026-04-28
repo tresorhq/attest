@@ -11,7 +11,7 @@ from ._errors import BundleMalformedError, EnvelopeMalformedError, SchemaMismatc
 
 ENVELOPE_SCHEMA_V1 = "tresor.attestation/v1"
 TRUST_BUNDLE_SCHEMA_V1 = "tresor.trust-bundle/v1"
-WORKLOAD_MANIFEST_SCHEMA_V1 = "tresor.workload-identity/v1"
+WORKLOAD_MANIFEST_SCHEMA_V1 = "workload-identity/v1"
 
 
 @dataclass(frozen=True, slots=True)

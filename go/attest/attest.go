@@ -47,7 +47,7 @@ type Envelope struct {
 }
 
 // WorkloadManifestSchemaV1 is the workload-identity manifest schema.
-const WorkloadManifestSchemaV1 = "tresor.workload-identity/v1"
+const WorkloadManifestSchemaV1 = "workload-identity/v1"
 
 // WorkloadManifest is the JSON payload of the workload-identity JWS
 // (spec §5.1).

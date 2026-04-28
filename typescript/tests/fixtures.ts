@@ -275,7 +275,7 @@ export function buildManifest(
   opts: BuildManifestOptions = {},
 ): SyntheticManifest {
   const payload: Record<string, unknown> = {
-    schema: "tresor.workload-identity/v1",
+    schema: "workload-identity/v1",
     workload: opts.workload ?? WORKLOAD,
     version: opts.version ?? "v1.42.3",
     image_digest: opts.imageDigest ?? `sha256:${"a".repeat(64)}`,
@@ -296,7 +296,7 @@ export function buildManifest(
 /** Default placeholder manifest used by tests that don't run `verify()`. */
 const DEFAULT_MANIFEST_JWS = (() => {
   const { privateKey } = generateKeyPairSync("ed25519");
-  return signBundle({ schema: "tresor.workload-identity/v1" }, privateKey);
+  return signBundle({ schema: "workload-identity/v1" }, privateKey);
 })();
 
 export interface EnvelopeDictOptions {

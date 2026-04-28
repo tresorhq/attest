@@ -187,7 +187,7 @@ def build_manifest(
     from attest._bundle import sign_bundle  # reuse: same EdDSA JWS shape
 
     payload = {
-        "schema": "tresor.workload-identity/v1",
+        "schema": "workload-identity/v1",
         "workload": workload,
         "version": version,
         "image_digest": image_digest,

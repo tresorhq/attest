@@ -10,7 +10,7 @@ import {
 
 export const ENVELOPE_SCHEMA_V1 = "tresor.attestation/v1";
 export const TRUST_BUNDLE_SCHEMA_V1 = "tresor.trust-bundle/v1";
-export const WORKLOAD_MANIFEST_SCHEMA_V1 = "tresor.workload-identity/v1";
+export const WORKLOAD_MANIFEST_SCHEMA_V1 = "workload-identity/v1";
 
 /** The JSON returned by `GET /attestation` (spec §7). */
 export interface Envelope {
