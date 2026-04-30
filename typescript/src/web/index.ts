@@ -48,5 +48,8 @@ export {
 } from "../errors.js";
 
 export { verifyBundle, type VerifyBundleOptions } from "./bundle.js";
-export { decodeManifestPayload, verifyWorkloadManifest } from "./manifest.js";
+export {
+  decodeManifestPayload,
+  verifyWorkloadManifest,
+} from "./manifest.js";
 export { importReleaseRoot } from "./releaseRoot.js";

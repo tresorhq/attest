@@ -177,9 +177,9 @@ describe("web/verifyBundle", () => {
       }),
       root.privateKey,
     );
-    await expect(verifyBundle(jws, root.publicKeyImported)).rejects.toThrow(
-      BundleExpiredError,
-    );
+    await expect(
+      verifyBundle(jws, root.publicKeyImported),
+    ).rejects.toThrow(BundleExpiredError);
   });
 
   it("rejects non-EdDSA alg", async () => {
@@ -187,9 +187,9 @@ describe("web/verifyBundle", () => {
     const headerB64 = strToB64Url(JSON.stringify({ alg: "HS256" }));
     const payloadB64 = strToB64Url(JSON.stringify(bundlePayload()));
     const jws = `${headerB64}.${payloadB64}.AAAA`;
-    await expect(verifyBundle(jws, root.publicKeyImported)).rejects.toThrow(
-      BundleMalformedError,
-    );
+    await expect(
+      verifyBundle(jws, root.publicKeyImported),
+    ).rejects.toThrow(BundleMalformedError);
   });
 });
 
