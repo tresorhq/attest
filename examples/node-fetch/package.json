@@ -1,0 +1,16 @@
+{
+  "name": "@tresorhq/attest-example-node-fetch",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Smoke test for @tresorhq/attest using plain createAttestedFetch.",
+  "scripts": {
+    "start": "node index.mjs"
+  },
+  "dependencies": {
+    "@tresorhq/attest": "file:../../typescript"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

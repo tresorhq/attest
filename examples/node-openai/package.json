@@ -1,0 +1,17 @@
+{
+  "name": "@tresorhq/attest-example-node-openai",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Use the OpenAI SDK with attested-fetch pinning to a Tresor SEV-SNP enclave.",
+  "scripts": {
+    "start": "node index.mjs"
+  },
+  "dependencies": {
+    "@tresorhq/attest": "file:../../typescript",
+    "openai": "^4.65.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
