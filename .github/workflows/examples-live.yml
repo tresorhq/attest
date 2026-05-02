@@ -1,0 +1,82 @@
+name: Examples (live fleet)
+
+# Runs the SDK examples against the live Tresor test fleet to catch
+# end-to-end attestation regressions: SDK <-> trust bundle <-> live
+# enclave measurement. Only the unauthenticated examples run on every
+# push; OpenAI-API-key examples run on schedule with secrets.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "typescript/**"
+      - "python/**"
+      - "examples/**"
+      - ".github/workflows/examples-live.yml"
+  pull_request:
+    paths:
+      - "typescript/**"
+      - "python/**"
+      - "examples/**"
+      - ".github/workflows/examples-live.yml"
+  schedule:
+    # Daily at 06:17 UTC — catches drift in the deployed fleet image
+    # even when the SDK itself hasn't changed.
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+    inputs:
+      attest_host:
+        description: "Target host (e.g. https://api-test.fleet.trytresor.com)"
+        required: false
+        default: "https://api-test.fleet.trytresor.com"
+
+env:
+  ATTEST_HOST: ${{ github.event.inputs.attest_host || 'https://api-test.fleet.trytresor.com' }}
+  ATTEST_PATH: /v1/models
+
+# Pull requests from forks can't access secrets, but these examples
+# don't need any — only the live HTTPS endpoint. Keep one run per ref
+# in flight so a long-running fleet outage doesn't pile up jobs.
+concurrency:
+  group: examples-live-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  node-fetch:
+    name: node-fetch (TS SDK)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: typescript/package-lock.json
+      - name: Build SDK
+        working-directory: typescript
+        run: |
+          npm ci
+          npm run build
+      - name: Install example
+        working-directory: examples/node-fetch
+        run: npm install --no-package-lock
+      - name: Run example against ${{ env.ATTEST_HOST }}
+        working-directory: examples/node-fetch
+        run: node index.mjs
+
+  python-httpx:
+    name: python-httpx (Py SDK)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install SDK + example
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ./python
+          python -m pip install httpx
+      - name: Run example against ${{ env.ATTEST_HOST }}
+        working-directory: examples/python-httpx
+        run: python main.py

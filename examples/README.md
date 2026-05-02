@@ -30,11 +30,18 @@ Build / install the SDK once before running any example:
 
 Then follow the per-example README.
 
-## Not part of CI by default
+## How CI uses them
 
-These examples hit a live attested endpoint. They are **not** wired into the
-default `pnpm test` / `pytest` runs. Use them for:
+The unauthenticated examples (`node-fetch`, `python-httpx`) run in
+[`.github/workflows/examples-live.yml`](../.github/workflows/examples-live.yml)
+on every push to `main`, on PRs that touch `typescript/`, `python/`, or
+`examples/`, and on a daily cron. They hit `https://api-test.fleet.trytresor.com`
+and exercise the full attestation path against the live test fleet — catching
+both SDK regressions and drift in the deployed enclave image.
 
-- manual SDK smoke tests before publishing
-- reproducing customer-reported issues
-- demoing the SDK end-to-end
+The OpenAI example (`node-openai`) requires an API key and is **not** run
+automatically; use it for manual smoke tests before publishing or to reproduce
+customer-reported issues.
+
+The default `pnpm test` / `pytest` runs remain hermetic — they don't touch the
+network and don't depend on the fleet being up.
