@@ -8,7 +8,7 @@
  * deferred — fetch in the browser does not expose peer certs.
  */
 
-import { createHash, type KeyObject } from "node:crypto";
+import { createHash, X509Certificate, type KeyObject } from "node:crypto";
 import { connect as tlsConnect, type PeerCertificate } from "node:tls";
 
 import { parseEnvelope, type Envelope } from "./envelope.js";
@@ -219,10 +219,6 @@ function defaultSpkiExtractor(host: string, port: number): Promise<Uint8Array> {
  * `X509Certificate.publicKey.export({format: "der", type: "spki"})`.
  */
 function extractSpkiFromDer(der: Buffer): Buffer {
-  // Lazy import to avoid a circular module load.
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { X509Certificate } =
-    require("node:crypto") as typeof import("node:crypto");
   const cert = new X509Certificate(der);
   return cert.publicKey.export({ format: "der", type: "spki" }) as Buffer;
 }
