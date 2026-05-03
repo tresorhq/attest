@@ -9,6 +9,7 @@ import {
 } from "./errors.js";
 
 export const ENVELOPE_SCHEMA_V1 = "tresor.attestation/v1";
+export const ENVELOPE_SCHEMA_V1_AZ_VTPM = "tresor.attestation/v1.az-snp-vtpm";
 export const TRUST_BUNDLE_SCHEMA_V1 = "tresor.trust-bundle/v1";
 export const WORKLOAD_MANIFEST_SCHEMA_V1 = "workload-identity/v1";
 

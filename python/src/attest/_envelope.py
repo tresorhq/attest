@@ -10,6 +10,7 @@ from typing import Any
 from ._errors import BundleMalformedError, EnvelopeMalformedError, SchemaMismatchError
 
 ENVELOPE_SCHEMA_V1 = "tresor.attestation/v1"
+ENVELOPE_SCHEMA_V1_AZ_VTPM = "tresor.attestation/v1.az-snp-vtpm"
 TRUST_BUNDLE_SCHEMA_V1 = "tresor.trust-bundle/v1"
 WORKLOAD_MANIFEST_SCHEMA_V1 = "workload-identity/v1"
 

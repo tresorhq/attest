@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from ._envelope import (
     ENVELOPE_SCHEMA_V1,
+    ENVELOPE_SCHEMA_V1_AZ_VTPM,
     TRUST_BUNDLE_SCHEMA_V1,
     WORKLOAD_MANIFEST_SCHEMA_V1,
     Envelope,
@@ -52,10 +53,55 @@ from ._release_root import load_bundled_release_root, parse_release_root
 from ._verify import VerifiedTuple, verify
 from .transport import AsyncAttestedTransport, AttestedTransport
 
+
+def verify_envelope_json(
+    envelope: dict,
+    bundle_jws: str,
+    release_root_pubkey,
+    live_tls_spki: bytes,
+    *,
+    now=None,
+    skip_chain_verify: bool = False,
+) -> VerifiedTuple:
+    """Schema-aware dispatcher.
+
+    Routes ``tresor.attestation/v1`` envelopes to :func:`verify` and
+    ``tresor.attestation/v1.az-snp-vtpm`` envelopes to the (currently
+    unimplemented) Azure HCL vTPM verifier.
+
+    The Python port of the Azure profile is tracked in
+    ``docs/specs/proposed/azure-vtpm-attestation.md`` Phase G. Until it
+    lands, customers consuming the production fleet from Python should
+    use the Go SDK (``github.com/tresorhq/attest/go``) or fall back to
+    schema=v1 when running against bare-metal SNP environments.
+    """
+    schema = envelope.get("schema")
+    if schema == ENVELOPE_SCHEMA_V1:
+        env = Envelope.from_dict(envelope)
+        return verify(
+            env,
+            bundle_jws,
+            release_root_pubkey,
+            live_tls_spki,
+            now=now,
+            skip_chain_verify=skip_chain_verify,
+        )
+    if schema == ENVELOPE_SCHEMA_V1_AZ_VTPM:
+        raise NotImplementedError(
+            "v1.az-snp-vtpm verification is not yet implemented in the Python SDK "
+            "(see docs/specs/proposed/azure-vtpm-attestation.md \u00a710 Phase G). "
+            "Use the Go SDK for the Azure fleet."
+        )
+    raise SchemaMismatchError(
+        f"unknown envelope schema {schema!r} "
+        f"(supported: {ENVELOPE_SCHEMA_V1!r}, {ENVELOPE_SCHEMA_V1_AZ_VTPM!r})"
+    )
+
 __version__ = "0.1.0a1"
 
 __all__ = [
     "ENVELOPE_SCHEMA_V1",
+    "ENVELOPE_SCHEMA_V1_AZ_VTPM",
     "TRUST_BUNDLE_SCHEMA_V1",
     "WORKLOAD_MANIFEST_SCHEMA_V1",
     "AMDRootMissingError",
@@ -88,4 +134,5 @@ __all__ = [
     "load_bundled_release_root",
     "parse_release_root",
     "verify",
+    "verify_envelope_json",
 ]

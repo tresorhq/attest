@@ -7,6 +7,7 @@ export const VERSION = "0.1.0-alpha.1";
 
 export {
   ENVELOPE_SCHEMA_V1,
+  ENVELOPE_SCHEMA_V1_AZ_VTPM,
   TRUST_BUNDLE_SCHEMA_V1,
   WORKLOAD_MANIFEST_SCHEMA_V1,
   parseEnvelope,
@@ -44,6 +45,59 @@ export { verifyWorkloadManifest } from "./manifest.js";
 export { loadBundledReleaseRoot, parseReleaseRoot } from "./releaseRoot.js";
 
 export { verify, type VerifiedTuple, type VerifyOptions } from "./verify.js";
+
+import {
+  ENVELOPE_SCHEMA_V1,
+  ENVELOPE_SCHEMA_V1_AZ_VTPM,
+  parseEnvelope,
+} from "./envelope.js";
+import { SchemaMismatchError } from "./errors.js";
+import {
+  verify as verifyV1,
+  type VerifiedTuple as VerifiedTupleV1,
+  type VerifyOptions as VerifyOptionsV1,
+} from "./verify.js";
+
+/**
+ * Schema-aware dispatcher.
+ *
+ * Routes `tresor.attestation/v1` envelopes to {@link verify} and
+ * `tresor.attestation/v1.az-snp-vtpm` envelopes to the (currently
+ * unimplemented) Azure HCL vTPM verifier.
+ *
+ * The TypeScript port of the Azure profile is tracked in
+ * `docs/specs/proposed/azure-vtpm-attestation.md` Phase H. Until it
+ * lands, browser/Node clients consuming the production fleet should
+ * use the Go SDK (server-side) or fall back to schema=v1 when running
+ * against bare-metal SNP environments.
+ */
+export function verifyEnvelopeJson(
+  envelope: unknown,
+  bundleJws: string,
+  releaseRootPubKey: import("node:crypto").KeyObject,
+  liveTlsSpki: Uint8Array,
+  options: VerifyOptionsV1 = {},
+): VerifiedTupleV1 {
+  const schema =
+    typeof envelope === "object" && envelope !== null && "schema" in envelope
+      ? (envelope as { schema?: unknown }).schema
+      : undefined;
+  if (schema === ENVELOPE_SCHEMA_V1) {
+    const parsed = parseEnvelope(envelope);
+    return verifyV1(parsed, bundleJws, releaseRootPubKey, liveTlsSpki, options);
+  }
+  if (schema === ENVELOPE_SCHEMA_V1_AZ_VTPM) {
+    throw new Error(
+      "v1.az-snp-vtpm verification is not yet implemented in the TypeScript SDK " +
+        "(see docs/specs/proposed/azure-vtpm-attestation.md \u00a710 Phase H). " +
+        "Use the Go SDK for the Azure fleet.",
+    );
+  }
+  throw new SchemaMismatchError(
+    `unknown envelope schema ${JSON.stringify(schema)} ` +
+      `(supported: ${ENVELOPE_SCHEMA_V1}, ${ENVELOPE_SCHEMA_V1_AZ_VTPM})`,
+  );
+}
 
 export {
   verifyBundle,
