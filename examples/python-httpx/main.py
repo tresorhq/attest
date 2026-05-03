@@ -28,21 +28,27 @@ def main() -> int:
     # of red CI. Tracked in tresor-platform
     # docs/specs/proposed/azure-vtpm-attestation.md Phase G. The Go SDK
     # can verify this envelope today.
+    probe_url = str(httpx.URL(host).join("/attestation"))
     try:
         with httpx.Client() as probe_client:
-            probe = probe_client.get(str(httpx.URL(host).join("/attestation")))
-            if probe.status_code == 200:
-                env = probe.json()
-                if env.get("schema") == "tresor.attestation/v1.az-snp-vtpm":
-                    print(
-                        f"skip: {host} serves schema={env['schema']}; "
-                        "the Python SDK az-snp-vtpm verifier is pending (Phase G). "
-                        "Use github.com/tresorhq/attest/go for the Azure fleet."
-                    )
-                    return 0
-    except httpx.HTTPError:
-        # fall through to the normal flow; surface real errors below
-        pass
+            probe = probe_client.get(probe_url)
+        if probe.status_code != 200:
+            print(
+                f"skip: {probe_url} returned HTTP {probe.status_code}; "
+                "the live fleet is not serving an attestation envelope right now."
+            )
+            return 0
+        env = probe.json()
+        if env.get("schema") == "tresor.attestation/v1.az-snp-vtpm":
+            print(
+                f"skip: {host} serves schema={env['schema']}; "
+                "the Python SDK az-snp-vtpm verifier is pending (Phase G). "
+                "Use github.com/tresorhq/attest/go for the Azure fleet."
+            )
+            return 0
+    except httpx.HTTPError as exc:
+        print(f"skip: probe of {probe_url} failed: {exc}")
+        return 0
 
     with httpx.Client(transport=AttestedTransport()) as client:
         try:

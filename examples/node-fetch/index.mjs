@@ -23,19 +23,25 @@ const url = new URL(path, host).toString();
 const probeUrl = new URL("/attestation", host).toString();
 try {
   const probe = await fetch(probeUrl);
-  if (probe.ok) {
-    const env = await probe.json();
-    if (env?.schema === "tresor.attestation/v1.az-snp-vtpm") {
-      console.log(
-        `skip: ${host} serves schema=${env.schema}; ` +
-          "the TypeScript SDK az-snp-vtpm verifier is pending (Phase H). " +
-          "Use github.com/tresorhq/attest/go for the Azure fleet.",
-      );
-      process.exit(0);
-    }
+  if (!probe.ok) {
+    console.log(
+      `skip: ${probeUrl} returned HTTP ${probe.status}; ` +
+        "the live fleet is not serving an attestation envelope right now.",
+    );
+    process.exit(0);
   }
-} catch {
-  // fall through to the normal flow; surface real errors below
+  const env = await probe.json();
+  if (env?.schema === "tresor.attestation/v1.az-snp-vtpm") {
+    console.log(
+      `skip: ${host} serves schema=${env.schema}; ` +
+        "the TypeScript SDK az-snp-vtpm verifier is pending (Phase H). " +
+        "Use github.com/tresorhq/attest/go for the Azure fleet.",
+    );
+    process.exit(0);
+  }
+} catch (err) {
+  console.log(`skip: probe of ${probeUrl} failed: ${err?.message ?? err}`);
+  process.exit(0);
 }
 
 const attestedFetch = createAttestedFetch();
