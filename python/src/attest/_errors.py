@@ -79,7 +79,8 @@ class WorkloadManifestSignatureInvalidError(AttestationError):
 
 
 class WorkloadManifestTagMismatchError(AttestationError):
-    """``SHA-256(workload_identity_manifest_jws)`` does not equal the envelope's ``workload_identity_tag``."""
+    """``SHA-256(workload_identity_manifest_jws)`` does not equal
+    the envelope's ``workload_identity_tag``."""
 
 
 class WorkloadManifestMismatchError(AttestationError):

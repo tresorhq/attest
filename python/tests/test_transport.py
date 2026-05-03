@@ -4,7 +4,6 @@ import json
 
 import pytest
 
-from tests.conftest import SPKI_HEX
 from attest import (
     BundleMalformedError,
     EnvelopeMalformedError,
@@ -17,6 +16,7 @@ from attest.transport import (
     _CacheKey,
     _VerificationCache,
 )
+from tests.conftest import SPKI_HEX
 
 
 class _Helper(_BaseAttested):

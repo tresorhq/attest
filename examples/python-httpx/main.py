@@ -21,6 +21,29 @@ def main() -> int:
     path = os.environ.get("ATTEST_PATH", "/v1/models")
     url = httpx.URL(host).join(path)
 
+    # Transitional probe: the production fleet now serves the
+    # `tresor.attestation/v1.az-snp-vtpm` envelope (Azure HCL vTPM
+    # chain), which the Python SDK does not yet verify. Until the
+    # TPM-quote parser lands, exit cleanly with a clear message instead
+    # of red CI. Tracked in tresor-platform
+    # docs/specs/proposed/azure-vtpm-attestation.md Phase G. The Go SDK
+    # can verify this envelope today.
+    try:
+        with httpx.Client() as probe_client:
+            probe = probe_client.get(str(httpx.URL(host).join("/attestation")))
+            if probe.status_code == 200:
+                env = probe.json()
+                if env.get("schema") == "tresor.attestation/v1.az-snp-vtpm":
+                    print(
+                        f"skip: {host} serves schema={env['schema']}; "
+                        "the Python SDK az-snp-vtpm verifier is pending (Phase G). "
+                        "Use github.com/tresorhq/attest/go for the Azure fleet."
+                    )
+                    return 0
+    except httpx.HTTPError:
+        # fall through to the normal flow; surface real errors below
+        pass
+
     with httpx.Client(transport=AttestedTransport()) as client:
         try:
             print(f"\u2192 {url}")

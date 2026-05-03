@@ -4,9 +4,7 @@ import base64
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from cryptography.hazmat.primitives.asymmetric import ed25519
 
-from tests.conftest import SPKI_HEX, build_bundle, build_manifest, build_snp_report
 from attest import (
     AMDRootMissingError,
     Envelope,
@@ -21,6 +19,7 @@ from attest import (
     WorkloadManifestTagMismatchError,
     verify,
 )
+from tests.conftest import SPKI_HEX, build_bundle, build_manifest, build_snp_report
 
 
 def _spki() -> bytes:
@@ -53,7 +52,9 @@ def test_verify_rejects_spki_mismatch(envelope_dict, bundle) -> None:  # type: i
         )
 
 
-def test_verify_rejects_measurement_not_allowlisted(chain, envelope_dict, manifest, release_root_priv) -> None:  # type: ignore[no-untyped-def]
+def test_verify_rejects_measurement_not_allowlisted(
+    chain, envelope_dict, manifest, release_root_priv
+) -> None:  # type: ignore[no-untyped-def]
     bundle = build_bundle(
         chain,
         measurement_hex="cd" * 48,
@@ -70,7 +71,9 @@ def test_verify_rejects_measurement_not_allowlisted(chain, envelope_dict, manife
         )
 
 
-def test_verify_rejects_identity_tag_not_allowlisted(chain, envelope_dict, release_root_priv) -> None:  # type: ignore[no-untyped-def]
+def test_verify_rejects_identity_tag_not_allowlisted(
+    chain, envelope_dict, release_root_priv
+) -> None:  # type: ignore[no-untyped-def]
     bundle = build_bundle(chain, tag_hex="ee" * 32, release_root_priv=release_root_priv)
     env = Envelope.from_dict(envelope_dict)
     with pytest.raises(IdentityTagNotAllowedError):
@@ -124,7 +127,9 @@ def test_verify_rejects_report_data_mismatch(chain, bundle, manifest) -> None:  
         )
 
 
-def test_verify_rejects_chain_with_wrong_root(chain, envelope_dict, manifest, release_root_priv) -> None:  # type: ignore[no-untyped-def]
+def test_verify_rejects_chain_with_wrong_root(
+    chain, envelope_dict, manifest, release_root_priv
+) -> None:  # type: ignore[no-untyped-def]
     # Bundle has a different self-signed root than the one that issued the chain.
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes, serialization

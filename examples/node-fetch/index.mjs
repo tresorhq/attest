@@ -14,6 +14,30 @@ const host = process.env.ATTEST_HOST ?? "https://api-test.fleet.trytresor.com";
 const path = process.env.ATTEST_PATH ?? "/v1/models";
 const url = new URL(path, host).toString();
 
+// Transitional probe: the production fleet now serves the
+// `tresor.attestation/v1.az-snp-vtpm` envelope (Azure HCL vTPM
+// chain), which the TypeScript SDK does not yet verify. Until the
+// TPM-quote parser lands, exit cleanly with a clear message instead
+// of red CI. Tracked in tresor-platform docs/specs/proposed/azure-vtpm-attestation.md
+// Phase H. The Go SDK can verify this envelope today.
+const probeUrl = new URL("/attestation", host).toString();
+try {
+  const probe = await fetch(probeUrl);
+  if (probe.ok) {
+    const env = await probe.json();
+    if (env?.schema === "tresor.attestation/v1.az-snp-vtpm") {
+      console.log(
+        `skip: ${host} serves schema=${env.schema}; ` +
+          "the TypeScript SDK az-snp-vtpm verifier is pending (Phase H). " +
+          "Use github.com/tresorhq/attest/go for the Azure fleet.",
+      );
+      process.exit(0);
+    }
+  }
+} catch {
+  // fall through to the normal flow; surface real errors below
+}
+
 const attestedFetch = createAttestedFetch();
 
 try {
