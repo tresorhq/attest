@@ -1,9 +1,19 @@
 name: Examples (live fleet)
 
-# Runs the SDK examples against the live Tresor test fleet to catch
+# Runs the SDK examples against one or more live Tresor fleets to catch
 # end-to-end attestation regressions: SDK <-> trust bundle <-> live
-# enclave measurement. Only the unauthenticated examples run on every
-# push; OpenAI-API-key examples run on schedule with secrets.
+# enclave measurement.
+#
+# Targets are configured via the `ATTEST_HOSTS` Actions variable, which
+# must be a JSON array of base URLs, e.g.
+#   ["https://api.test.trytresor.com"]                            (test only)
+#   ["https://api.test.trytresor.com", "https://api.trytresor.com"] (test + prod)
+# Keeping the list out of source means we can add/remove fleets without
+# committing internal hostnames. workflow_dispatch can override with a
+# single ad-hoc host.
+#
+# Only the unauthenticated examples run on every push; OpenAI-API-key
+# examples run on schedule with secrets.
 
 on:
   push:
@@ -26,12 +36,10 @@ on:
   workflow_dispatch:
     inputs:
       attest_host:
-        description: "Target host (e.g. https://api-test.fleet.trytresor.com)"
+        description: "Single target host (overrides the ATTEST_HOSTS repo variable)"
         required: false
-        default: "https://api-test.fleet.trytresor.com"
 
 env:
-  ATTEST_HOST: ${{ github.event.inputs.attest_host || 'https://api-test.fleet.trytresor.com' }}
   ATTEST_PATH: /v1/models
 
 # Pull requests from forks can't access secrets, but these examples
@@ -42,9 +50,39 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  node-fetch:
-    name: node-fetch (TS SDK)
+  hosts:
+    name: Resolve target hosts
     runs-on: ubuntu-latest
+    outputs:
+      hosts: ${{ steps.resolve.outputs.hosts }}
+    steps:
+      - id: resolve
+        env:
+          DISPATCH_HOST: ${{ github.event.inputs.attest_host }}
+          REPO_HOSTS: ${{ vars.ATTEST_HOSTS }}
+        run: |
+          set -euo pipefail
+          if [[ -n "${DISPATCH_HOST}" ]]; then
+            hosts=$(jq -cn --arg h "${DISPATCH_HOST}" '[$h]')
+          elif [[ -n "${REPO_HOSTS}" ]]; then
+            # Validate it's a non-empty JSON array of strings.
+            hosts=$(printf '%s' "${REPO_HOSTS}" | jq -ce 'if (type=="array" and length>0 and all(.[]; type=="string")) then . else error("ATTEST_HOSTS must be a non-empty JSON array of strings") end')
+          else
+            echo "::error::Neither workflow_dispatch input nor ATTEST_HOSTS repo variable is set"
+            exit 1
+          fi
+          echo "hosts=${hosts}" >> "$GITHUB_OUTPUT"
+
+  node-fetch:
+    name: node-fetch (TS SDK) — ${{ matrix.host }}
+    needs: hosts
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        host: ${{ fromJSON(needs.hosts.outputs.hosts) }}
+    env:
+      ATTEST_HOST: ${{ matrix.host }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -60,13 +98,20 @@ jobs:
       - name: Install example
         working-directory: examples/node-fetch
         run: npm install --no-package-lock
-      - name: Run example against ${{ env.ATTEST_HOST }}
+      - name: Run example against ${{ matrix.host }}
         working-directory: examples/node-fetch
         run: node index.mjs
 
   python-httpx:
-    name: python-httpx (Py SDK)
+    name: python-httpx (Py SDK) — ${{ matrix.host }}
+    needs: hosts
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        host: ${{ fromJSON(needs.hosts.outputs.hosts) }}
+    env:
+      ATTEST_HOST: ${{ matrix.host }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -77,6 +122,6 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e ./python
           python -m pip install httpx
-      - name: Run example against ${{ env.ATTEST_HOST }}
+      - name: Run example against ${{ matrix.host }}
         working-directory: examples/python-httpx
         run: python main.py

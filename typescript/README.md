@@ -4,11 +4,13 @@
 [![Node](https://img.shields.io/node/v/@tresorhq/attest.svg)](https://www.npmjs.com/package/@tresorhq/attest)
 [![License](https://img.shields.io/npm/l/@tresorhq/attest.svg)](https://github.com/tresorhq/attest/blob/main/LICENSE)
 
-Verifier and `fetch` wrapper for the Tresor [attested-API-pinning
-protocol][spec]. Pin your Node.js client's HTTPS traffic to a specific
-binary running in an AMD SEV-SNP confidential VM.
+The TypeScript / Node.js SDK for **Tresor Attestation**. A drop-in `fetch`
+wrapper that verifies, on every request, that the HTTPS endpoint you're
+calling really is the exact binary running inside an AMD SEV-SNP confidential
+VM — before any request data leaves your process.
 
-[spec]: https://github.com/tresorhq/platform/blob/main/docs/specs/proposed/attested-api-pinning.md
+Works out of the box with `fetch`, the OpenAI Node SDK, and anything else
+that accepts a custom `fetch` implementation.
 
 ## Install
 

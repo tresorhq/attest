@@ -4,11 +4,13 @@
 [![Python](https://img.shields.io/pypi/pyversions/tresorhq-attest.svg)](https://pypi.org/project/tresorhq-attest/)
 [![License](https://img.shields.io/pypi/l/tresorhq-attest.svg)](https://github.com/tresorhq/attest/blob/main/LICENSE)
 
-Verifier and `httpx` transport for the Tresor [attested-API-pinning
-protocol][spec]. Pin your client's HTTPS traffic to a specific binary
-running in an AMD SEV-SNP confidential VM.
+The Python SDK for **Tresor Attestation**. Drop in an `httpx` transport
+that verifies, on every request, that the HTTPS endpoint you're calling
+really is the exact binary running inside an AMD SEV-SNP confidential VM
+— before any request data leaves your process.
 
-[spec]: https://github.com/tresorhq/platform/blob/main/docs/specs/proposed/attested-api-pinning.md
+Works out of the box with `httpx`, the OpenAI Python SDK, and anything else
+that accepts a custom `httpx` transport.
 
 ## Install
 

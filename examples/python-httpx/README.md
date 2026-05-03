@@ -15,13 +15,13 @@ python main.py
 Or against another host:
 
 ```bash
-ATTEST_HOST=https://api.trytresor.com python main.py
+ATTEST_HOST=https://your-private-deployment.example.com python main.py
 ```
 
 ## Expected output
 
 ```
-→ https://api-test.fleet.trytresor.com/v1/models
+→ https://api.trytresor.com/v1/models
 ← 200 OK
 { "data": [ ... ] }
 ```

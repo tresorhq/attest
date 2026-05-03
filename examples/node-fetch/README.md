@@ -15,13 +15,13 @@ pnpm start
 Or against a different host:
 
 ```bash
-ATTEST_HOST=https://api.trytresor.com pnpm start
+ATTEST_HOST=https://your-private-deployment.example.com pnpm start
 ```
 
 ## Expected output (success)
 
 ```
-→ https://api-test.fleet.trytresor.com/v1/models
+→ https://api.trytresor.com/v1/models
 ← 200 OK
 { "data": [ ... ] }
 

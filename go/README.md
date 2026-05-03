@@ -1,11 +1,12 @@
 # attest (Go)
 
-Reference verifier library implementing §9.2 of the
-[attested API pinning spec][spec]. Consumed by the `tresor-verify attest`
-CLI in [`tresorhq/zero`][zero] and (eventually) by Go callers that want to
-pin an HTTPS endpoint to specific SEV-SNP measurements.
+The Go SDK for **Tresor Attestation**. Verify that an HTTPS endpoint really
+is the exact binary you expect, running inside an AMD SEV-SNP confidential VM
+— before your application code talks to it.
 
-[spec]: https://github.com/tresorhq/platform/blob/main/docs/specs/proposed/attested-api-pinning.md
+Also powers the `tresor-verify attest` CLI in [`tresorhq/zero`][zero] for
+one-shot command-line checks.
+
 [zero]: https://github.com/tresorhq/zero
 
 ## Install

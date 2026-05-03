@@ -7,7 +7,7 @@
 //
 // Usage:
 //   TRESOR_API_KEY=sk-... node index.mjs
-//   TRESOR_API_KEY=sk-... ATTEST_HOST=https://api.trytresor.com node index.mjs
+//   TRESOR_API_KEY=sk-... ATTEST_HOST=https://your-private-deployment.example.com node index.mjs
 
 import OpenAI from "openai";
 import { createAttestedFetch, AttestationError } from "@tresorhq/attest";
@@ -20,7 +20,7 @@ if (!apiKey) {
 
 const baseURL = new URL(
   "/v1",
-  process.env.ATTEST_HOST ?? "https://api-test.fleet.trytresor.com",
+  process.env.ATTEST_HOST ?? "https://api.trytresor.com",
 ).toString();
 
 const model = process.env.ATTEST_MODEL ?? "gpt-oss-120b";

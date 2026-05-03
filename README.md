@@ -1,10 +1,13 @@
 # attest
 
-Verifier libraries and CLI for the Tresor [attested API pinning][spec]
-protocol — proves your HTTPS endpoint is a specific binary running in an
-AMD SEV-SNP confidential VM.
+**Tresor Attestation SDKs** — drop-in `fetch` / `httpx` wrappers (and a Go
+library) that verify, on every request, that the HTTPS endpoint you're calling
+really is the exact binary you expect, running inside an AMD SEV-SNP
+confidential VM. If verification fails, your client refuses to send the
+request — no prompt, no payload, nothing leaks to a tampered host.
 
-[spec]: https://github.com/tresorhq/platform/blob/main/docs/specs/proposed/attested-api-pinning.md
+Use it whenever you want hard cryptographic proof that the server on the other
+end of your TLS connection hasn't been swapped, patched, or proxied.
 
 ## Packages
 

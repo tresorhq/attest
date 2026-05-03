@@ -18,7 +18,7 @@ pnpm start
 Override the host or model:
 
 ```bash
-ATTEST_HOST=https://api.trytresor.com \
+ATTEST_HOST=https://your-private-deployment.example.com \
 ATTEST_MODEL=gpt-oss-120b \
 TRESOR_API_KEY=sk-... \
 pnpm start
