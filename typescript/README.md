@@ -27,7 +27,7 @@ Requires Node.js ≥ 20. ESM-only. Zero runtime dependencies.
 import { createAttestedFetch } from "@tresorhq/attest";
 
 const attestedFetch = createAttestedFetch();
-const resp = await attestedFetch("https://api.trytresor.com/v1/models");
+const resp = await attestedFetch("https://api.tresor.co/v1/models");
 ```
 
 With the OpenAI SDK:
@@ -37,7 +37,7 @@ import OpenAI from "openai";
 import { createAttestedFetch } from "@tresorhq/attest";
 
 const openai = new OpenAI({
-  baseURL: "https://api.trytresor.com/v1",
+  baseURL: "https://api.tresor.co/v1",
   fetch: createAttestedFetch(),
 });
 ```

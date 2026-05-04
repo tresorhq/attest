@@ -17,7 +17,7 @@ from attest import AttestationError, AttestedTransport
 
 
 def main() -> int:
-    host = os.environ.get("ATTEST_HOST", "https://api.trytresor.com")
+    host = os.environ.get("ATTEST_HOST", "https://api.tresor.co")
     path = os.environ.get("ATTEST_PATH", "/v1/models")
     url = httpx.URL(host).join(path)
 

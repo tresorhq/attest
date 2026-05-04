@@ -189,7 +189,7 @@ class AttestedTransport(httpx.HTTPTransport, _BaseAttested):
 
         from attest import AttestedTransport
         client = httpx.Client(transport=AttestedTransport())
-        client.get("https://api.trytresor.com/v1/models")
+        client.get("https://api.tresor.co/v1/models")
 
     Args:
         release_root_pubkey: Override the bundled release root pubkey.

@@ -11,7 +11,7 @@ Tresor enclave with every request verified by `@tresorhq/attest`.
 
 pnpm install
 
-export TRESOR_API_KEY=sk-...   # issued via console.trytresor.com
+export TRESOR_API_KEY=sk-...   # issued via console.tresor.co
 pnpm start
 ```
 

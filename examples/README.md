@@ -10,7 +10,7 @@ development and as copy-pasteable starter code for your own projects.
 | [`node-openai`](./node-openai)   | `@tresorhq/attest` | OpenAI SDK wired with `createAttestedFetch`              |
 | [`python-httpx`](./python-httpx) | `tresorhq-attest`  | `httpx.Client(transport=AttestedTransport())` smoke test |
 
-The default target host is `https://api.trytresor.com` (the Tresor production
+The default target host is `https://api.tresor.co` (the Tresor production
 fleet). Override via `ATTEST_HOST` to point at a private deployment.
 
 ## Pre-flight

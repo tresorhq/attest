@@ -10,7 +10,7 @@
 
 import { createAttestedFetch, AttestationError } from "@tresorhq/attest";
 
-const host = process.env.ATTEST_HOST ?? "https://api.trytresor.com";
+const host = process.env.ATTEST_HOST ?? "https://api.tresor.co";
 const path = process.env.ATTEST_PATH ?? "/v1/models";
 const url = new URL(path, host).toString();
 

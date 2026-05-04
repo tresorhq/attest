@@ -21,7 +21,7 @@ ATTEST_HOST=https://your-private-deployment.example.com pnpm start
 ## Expected output (success)
 
 ```
-→ https://api.trytresor.com/v1/models
+→ https://api.tresor.co/v1/models
 ← 200 OK
 { "data": [ ... ] }
 

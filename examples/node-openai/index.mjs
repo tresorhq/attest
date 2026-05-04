@@ -20,7 +20,7 @@ if (!apiKey) {
 
 const baseURL = new URL(
   "/v1",
-  process.env.ATTEST_HOST ?? "https://api.trytresor.com",
+  process.env.ATTEST_HOST ?? "https://api.tresor.co",
 ).toString();
 
 const model = process.env.ATTEST_MODEL ?? "gpt-oss-120b";

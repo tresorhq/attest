@@ -6,7 +6,7 @@ Quick start::
     from attest import AttestedTransport
 
     client = httpx.Client(transport=AttestedTransport())
-    resp = client.get("https://api.trytresor.com/v1/models")
+    resp = client.get("https://api.tresor.co/v1/models")
 
 The first request to a host runs the full §9.2 verifier; subsequent
 requests reuse the cached verified tuple until the TLS certificate

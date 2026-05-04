@@ -41,7 +41,7 @@ Cosmetic doc-only changes do **not** require a release.
    one in `tresor-platform/apps/trust-ui/release-root.pub` (single
    source of truth).
 3. At least one signed bundle exists at
-   `https://trust.trytresor.com/api/<workload>.json` whose JWS verifies
+   `https://trust.tresor.co/api/<workload>.json` whose JWS verifies
    under the new pubkey. If not, **publish the bundle first** — an SDK
    that pins a key with no live bundle = customers fail closed.
 4. Bumped version is greater than the last published one (PyPI / npm

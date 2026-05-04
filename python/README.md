@@ -25,7 +25,7 @@ import httpx
 from attest import AttestedTransport
 
 client = httpx.Client(transport=AttestedTransport())
-resp = client.get("https://api.trytresor.com/v1/models")
+resp = client.get("https://api.tresor.co/v1/models")
 ```
 
 With the OpenAI SDK:
@@ -36,7 +36,7 @@ from openai import OpenAI
 from attest import AttestedTransport
 
 openai = OpenAI(
-    base_url="https://api.trytresor.com/v1",
+    base_url="https://api.tresor.co/v1",
     http_client=httpx.Client(transport=AttestedTransport()),
 )
 ```

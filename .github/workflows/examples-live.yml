@@ -6,8 +6,8 @@ name: Examples (live fleet)
 #
 # Targets are configured via the `ATTEST_HOSTS` Actions variable, which
 # must be a JSON array of base URLs, e.g.
-#   ["https://api.test.trytresor.com"]                            (test only)
-#   ["https://api.test.trytresor.com", "https://api.trytresor.com"] (test + prod)
+#   ["https://api.test.tresor.co"]                            (test only)
+#   ["https://api.test.tresor.co", "https://api.tresor.co"] (test + prod)
 # Keeping the list out of source means we can add/remove fleets without
 # committing internal hostnames. workflow_dispatch can override with a
 # single ad-hoc host.

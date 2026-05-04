@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.10"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
-authors = [{ name = "Tresor", email = "engineering@trytresor.com" }]
+authors = [{ name = "Tresor", email = "engineering@tresor.co" }]
 keywords = [
     "attestation",
     "confidential-computing",
