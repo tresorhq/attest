@@ -91,21 +91,60 @@ class WorkloadManifestMalformedError(AttestationError):
     """Workload-identity manifest JWS is unparseable or has bad header/payload."""
 
 
+# ── Azure HCL vTPM profile (tresor.attestation/v1.az-snp-vtpm) ─────────
+
+
+class HCLReportMalformedError(AttestationError):
+    """Azure HCL attestation report is too short, has the wrong magic, or has a
+    malformed VarData header."""
+
+
+class AKBindingMismatchError(AttestationError):
+    """SNP REPORT_DATA does not bind the HCL ``runtime_data`` (AK chain to silicon broken)."""
+
+
+class RuntimeDataMalformedError(AttestationError):
+    """``runtime_data`` JSON is missing the AK or has a malformed JWK."""
+
+
+class TPMQuoteMalformedError(AttestationError):
+    """TPM2 quote (``TPMS_ATTEST``) wire structure is malformed."""
+
+
+class TPMQuoteQualifyingDataMismatchError(AttestationError):
+    """``qualifyingData`` in the TPM2 quote != ``SHA-256(spki || tag)``."""
+
+
+class TPMQuotePCRDigestMismatchError(AttestationError):
+    """The PCR digest signed by the TPM does not match ``SHA-256(concat(envelope PCRs))``."""
+
+
+class TPMQuoteSignatureInvalidError(AttestationError):
+    """RSA-SSA SHA-256 signature over the TPM2 quote does not verify under the AK."""
+
+
 __all__ = [
+    "AKBindingMismatchError",
     "AMDRootMissingError",
     "AttestationError",
     "BundleExpiredError",
     "BundleMalformedError",
     "BundleSignatureError",
     "EnvelopeMalformedError",
+    "HCLReportMalformedError",
     "IdentityTagNotAllowedError",
     "MeasurementNotAllowedError",
     "ReportDataMismatchError",
+    "RuntimeDataMalformedError",
     "SNPParseError",
     "SNPReportSignatureError",
     "SPKIMismatchError",
     "SchemaMismatchError",
     "TCBBelowFloorError",
+    "TPMQuoteMalformedError",
+    "TPMQuotePCRDigestMismatchError",
+    "TPMQuoteQualifyingDataMismatchError",
+    "TPMQuoteSignatureInvalidError",
     "VCEKChainInvalidError",
     "WorkloadManifestMalformedError",
     "WorkloadManifestMismatchError",

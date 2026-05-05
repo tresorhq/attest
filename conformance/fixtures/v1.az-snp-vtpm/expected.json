@@ -1,0 +1,10 @@
+{
+  "now": "2026-05-05T19:48:28Z",
+  "tls_spki_sha256": "038bf09c7ffdc06fb12b2b168860ca8a31e0d1baaae40008a3f5ea0fffcdb9f2",
+  "measurement": "9e2e8ba622f26bfdf4aca0ccaaa9c22b78ee292d1ecc7a5b7267a843f110272b992942b1769e5d3184d01707456015d6",
+  "workload_identity_tag": "f27140e066ab08e61c25f3bc646b243319b66201b6b36aac4aa14f8964edec48",
+  "bundle_version": 9,
+  "bundle_valid_until": "2026-06-04T19:48:27Z",
+  "workload_manifest_workload": "orchestrator",
+  "workload_manifest_version": "test"
+}

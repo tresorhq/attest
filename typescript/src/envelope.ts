@@ -190,3 +190,86 @@ function parseRfc3339(s: string): Date {
   }
   return d;
 }
+
+// ── v1.az-snp-vtpm envelope ────────────────────────────────────────────
+
+export interface AzVTPMQuote {
+  readonly messageB64: string;
+  readonly signatureB64: string;
+  readonly pcrsSha256Hex: readonly string[];
+}
+
+/** The JSON returned by `GET /attestation` on Azure SEV-SNP CVMs (v1.az-snp-vtpm). */
+export interface EnvelopeAzVTPM {
+  readonly schema: string;
+  readonly workload: string;
+  readonly hclReportB64: string;
+  readonly tpmQuote: AzVTPMQuote;
+  readonly vcekChainPem: string;
+  readonly tlsSpkiSha256: string;
+  readonly workloadIdentityTag: string;
+  readonly workloadIdentityManifestJws: string;
+  readonly trustBundleUrl: string;
+  readonly issuedAt: string;
+  readonly maxAgeSeconds: number;
+  /** Optional convenience copy of the AK SPKI; unused by the verifier. */
+  readonly akPubB64?: string;
+}
+
+export function parseEnvelopeAzVTPM(raw: unknown): EnvelopeAzVTPM {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new EnvelopeMalformedError("envelope is not a JSON object");
+  }
+  const r = raw as Record<string, unknown>;
+  const tpmRaw = r["tpm_quote"];
+  if (tpmRaw === null || typeof tpmRaw !== "object" || Array.isArray(tpmRaw)) {
+    throw new EnvelopeMalformedError("tpm_quote: not a JSON object");
+  }
+  const t = tpmRaw as Record<string, unknown>;
+  const pcrsRaw = t["pcrs_sha256_hex"];
+  if (!Array.isArray(pcrsRaw)) {
+    throw new EnvelopeMalformedError("tpm_quote.pcrs_sha256_hex: not an array");
+  }
+  let env: EnvelopeAzVTPM;
+  try {
+    env = {
+      schema: asString(r["schema"], "schema"),
+      workload: asString(r["workload"], "workload"),
+      hclReportB64: asString(r["hcl_report_b64"], "hcl_report_b64"),
+      tpmQuote: {
+        messageB64: asString(t["message_b64"], "tpm_quote.message_b64"),
+        signatureB64: asString(t["signature_b64"], "tpm_quote.signature_b64"),
+        pcrsSha256Hex: pcrsRaw.map((x) => String(x).toLowerCase()),
+      },
+      vcekChainPem: asString(r["vcek_chain_pem"], "vcek_chain_pem"),
+      tlsSpkiSha256: asString(
+        r["tls_spki_sha256"],
+        "tls_spki_sha256",
+      ).toLowerCase(),
+      workloadIdentityTag: asString(
+        r["workload_identity_tag"],
+        "workload_identity_tag",
+      ).toLowerCase(),
+      workloadIdentityManifestJws: asString(
+        r["workload_identity_manifest_jws"],
+        "workload_identity_manifest_jws",
+      ),
+      trustBundleUrl: asString(r["trust_bundle_url"], "trust_bundle_url"),
+      issuedAt: asString(r["issued_at"], "issued_at"),
+      maxAgeSeconds: asNumber(r["max_age_seconds"], "max_age_seconds"),
+      akPubB64:
+        typeof r["ak_pub_b64"] === "string"
+          ? (r["ak_pub_b64"] as string)
+          : undefined,
+    };
+  } catch (e) {
+    if (e instanceof EnvelopeMalformedError) throw e;
+    throw new EnvelopeMalformedError(`envelope: ${(e as Error).message}`);
+  }
+  if (env.schema !== ENVELOPE_SCHEMA_V1_AZ_VTPM) {
+    throw new SchemaMismatchError(
+      `envelope schema ${env.schema} != ${ENVELOPE_SCHEMA_V1_AZ_VTPM}`,
+    );
+  }
+  return env;
+}

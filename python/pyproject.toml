@@ -67,7 +67,13 @@ include = [
 testpaths = ["tests"]
 pythonpath = ["."]
 asyncio_mode = "auto"
-filterwarnings = ["error"]
+filterwarnings = [
+  "error",
+  # AMD ARK certs use a zero serial number, which `cryptography` flags as
+  # non-RFC-5280-conformant. Out of our control; suppress the warning so
+  # tests that load the real chain do not fail.
+  "ignore:Parsed a serial number which wasn't positive:cryptography.utils.CryptographyDeprecationWarning",
+]
 
 [tool.ruff]
 line-length = 100

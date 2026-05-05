@@ -257,21 +257,28 @@ func VerifyAzVTPM(in InputsAzVTPM) (*VerifiedTuple, error) {
 }
 
 // splitHCLReport parses an Azure HCL report and returns (snp_report,
-// runtime_data_bytes). The HCL layout is:
+// runtime_data_bytes). The real on-wire HCL layout (as emitted by the
+// Azure HCL/TVM driver) is:
 //
-//	[0:4]    magic "HCLA"
-//	[4:8]    version (=1)
-//	[8:12]   report_size (total)
-//	[12:16]  report_type (=2 for SNP)
-//	[16:32]  reserved
-//	[32:32+1184]  SNP attestation report
-//	[1216:1228]   VarDataHeader { data_size: u32, version: u32, type: u32 }
-//	[1228:1228+data_size]  runtime_data JSON
+//	[0:4]      magic "HCLA"
+//	[4:8]      version (=1)
+//	[8:12]     report_size (total)
+//	[12:16]    report_type (=2 for SNP)
+//	[16:32]    reserved
+//	[32:32+1184]   SNP attestation report
+//	[1216:1228]    OuterVarHeader { data_size: u32, version: u32, type: u32 }
+//	[1228:1228+data_size]  variable-data payload, a sequence of TLV
+//	                       entries: { entry_type: u32, entry_size: u32,
+//	                       entry_bytes: entry_size }.
+//
+// We look for the first entry whose payload is the runtime_data JSON.
+// In the wild, that entry is always first and starts with `{`.
 func splitHCLReport(hcl []byte) (snpReport, runtimeData []byte, err error) {
 	const snpSize = 1184
 	const headerSize = 32
-	const varHeaderSize = 12
-	if len(hcl) < headerSize+snpSize+varHeaderSize {
+	const outerVarHeaderSize = 12
+	const innerTLVHeaderSize = 8
+	if len(hcl) < headerSize+snpSize+outerVarHeaderSize+innerTLVHeaderSize {
 		return nil, nil, fmt.Errorf("%w: too short (%d bytes)", ErrHCLReportMalformed, len(hcl))
 	}
 	if string(hcl[:4]) != "HCLA" {
@@ -282,13 +289,26 @@ func splitHCLReport(hcl []byte) (snpReport, runtimeData []byte, err error) {
 	}
 	snpReport = hcl[headerSize : headerSize+snpSize]
 	varOff := headerSize + snpSize
-	dataSize := binary.LittleEndian.Uint32(hcl[varOff : varOff+4])
-	if dataSize == 0 || int(dataSize) > len(hcl)-varOff-varHeaderSize {
-		return nil, nil, fmt.Errorf("%w: bad runtime_data size %d", ErrHCLReportMalformed, dataSize)
+	outerSize := binary.LittleEndian.Uint32(hcl[varOff : varOff+4])
+	if outerSize < innerTLVHeaderSize || int(outerSize) > len(hcl)-varOff-outerVarHeaderSize {
+		return nil, nil, fmt.Errorf("%w: bad outer var-data size %d", ErrHCLReportMalformed, outerSize)
 	}
-	rtStart := varOff + varHeaderSize
-	runtimeData = hcl[rtStart : rtStart+int(dataSize)]
-	return snpReport, runtimeData, nil
+	payload := hcl[varOff+outerVarHeaderSize : varOff+outerVarHeaderSize+int(outerSize)]
+	// Scan TLV entries; pick the first whose body starts with '{' (JSON).
+	for off := 0; off+innerTLVHeaderSize <= len(payload); {
+		entrySize := binary.LittleEndian.Uint32(payload[off+4 : off+8])
+		bodyStart := off + innerTLVHeaderSize
+		bodyEnd := bodyStart + int(entrySize)
+		if entrySize == 0 || bodyEnd > len(payload) {
+			return nil, nil, fmt.Errorf("%w: bad TLV entry_size=%d at off=%d (payload=%d)", ErrHCLReportMalformed, entrySize, off, len(payload))
+		}
+		body := payload[bodyStart:bodyEnd]
+		if len(body) > 0 && body[0] == '{' {
+			return snpReport, body, nil
+		}
+		off = bodyEnd
+	}
+	return nil, nil, fmt.Errorf("%w: no JSON runtime_data TLV entry found", ErrHCLReportMalformed)
 }
 
 // extractAKFromRuntimeData parses the runtime_data JSON and returns the

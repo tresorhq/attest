@@ -80,3 +80,33 @@ export class WorkloadManifestMismatchError extends AttestationError {
 export class WorkloadManifestMalformedError extends AttestationError {
   override name = "WorkloadManifestMalformedError";
 }
+
+// ── Azure HCL vTPM profile (tresor.attestation/v1.az-snp-vtpm) ─────────
+
+export class HCLReportMalformedError extends AttestationError {
+  override name = "HCLReportMalformedError";
+}
+
+export class AKBindingMismatchError extends AttestationError {
+  override name = "AKBindingMismatchError";
+}
+
+export class RuntimeDataMalformedError extends AttestationError {
+  override name = "RuntimeDataMalformedError";
+}
+
+export class TPMQuoteMalformedError extends AttestationError {
+  override name = "TPMQuoteMalformedError";
+}
+
+export class TPMQuoteQualifyingDataMismatchError extends AttestationError {
+  override name = "TPMQuoteQualifyingDataMismatchError";
+}
+
+export class TPMQuotePCRDigestMismatchError extends AttestationError {
+  override name = "TPMQuotePCRDigestMismatchError";
+}
+
+export class TPMQuoteSignatureInvalidError extends AttestationError {
+  override name = "TPMQuoteSignatureInvalidError";
+}

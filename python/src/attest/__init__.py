@@ -23,32 +23,42 @@ from ._envelope import (
     ENVELOPE_SCHEMA_V1_AZ_VTPM,
     TRUST_BUNDLE_SCHEMA_V1,
     WORKLOAD_MANIFEST_SCHEMA_V1,
+    AzVTPMQuote,
     Envelope,
+    EnvelopeAzVTPM,
     MinTCB,
     TrustBundle,
     WorkloadManifest,
 )
 from ._errors import (
+    AKBindingMismatchError,
     AMDRootMissingError,
     AttestationError,
     BundleExpiredError,
     BundleMalformedError,
     BundleSignatureError,
     EnvelopeMalformedError,
+    HCLReportMalformedError,
     IdentityTagNotAllowedError,
     MeasurementNotAllowedError,
     ReportDataMismatchError,
+    RuntimeDataMalformedError,
     SchemaMismatchError,
     SNPParseError,
     SNPReportSignatureError,
     SPKIMismatchError,
     TCBBelowFloorError,
+    TPMQuoteMalformedError,
+    TPMQuotePCRDigestMismatchError,
+    TPMQuoteQualifyingDataMismatchError,
+    TPMQuoteSignatureInvalidError,
     VCEKChainInvalidError,
     WorkloadManifestMalformedError,
     WorkloadManifestMismatchError,
     WorkloadManifestSignatureInvalidError,
     WorkloadManifestTagMismatchError,
 )
+from ._az_vtpm import verify_az_vtpm
 from ._release_root import load_bundled_release_root, parse_release_root
 from ._verify import VerifiedTuple, verify
 from .transport import AsyncAttestedTransport, AttestedTransport
@@ -87,10 +97,14 @@ def verify_envelope_json(
             skip_chain_verify=skip_chain_verify,
         )
     if schema == ENVELOPE_SCHEMA_V1_AZ_VTPM:
-        raise NotImplementedError(
-            "v1.az-snp-vtpm verification is not yet implemented in the Python SDK "
-            "(see docs/specs/proposed/azure-vtpm-attestation.md \u00a710 Phase G). "
-            "Use the Go SDK for the Azure fleet."
+        env = EnvelopeAzVTPM.from_dict(envelope)
+        return verify_az_vtpm(
+            env,
+            bundle_jws,
+            release_root_pubkey,
+            live_tls_spki,
+            now=now,
+            skip_chain_verify=skip_chain_verify,
         )
     raise SchemaMismatchError(
         f"unknown envelope schema {schema!r} "
@@ -104,24 +118,33 @@ __all__ = [
     "ENVELOPE_SCHEMA_V1_AZ_VTPM",
     "TRUST_BUNDLE_SCHEMA_V1",
     "WORKLOAD_MANIFEST_SCHEMA_V1",
+    "AKBindingMismatchError",
     "AMDRootMissingError",
     "AsyncAttestedTransport",
     "AttestationError",
     "AttestedTransport",
+    "AzVTPMQuote",
     "BundleExpiredError",
     "BundleMalformedError",
     "BundleSignatureError",
     "Envelope",
+    "EnvelopeAzVTPM",
     "EnvelopeMalformedError",
+    "HCLReportMalformedError",
     "IdentityTagNotAllowedError",
     "MeasurementNotAllowedError",
     "MinTCB",
     "ReportDataMismatchError",
+    "RuntimeDataMalformedError",
     "SNPParseError",
     "SNPReportSignatureError",
     "SPKIMismatchError",
     "SchemaMismatchError",
     "TCBBelowFloorError",
+    "TPMQuoteMalformedError",
+    "TPMQuotePCRDigestMismatchError",
+    "TPMQuoteQualifyingDataMismatchError",
+    "TPMQuoteSignatureInvalidError",
     "TrustBundle",
     "VCEKChainInvalidError",
     "VerifiedTuple",
@@ -134,5 +157,6 @@ __all__ = [
     "load_bundled_release_root",
     "parse_release_root",
     "verify",
+    "verify_az_vtpm",
     "verify_envelope_json",
 ]

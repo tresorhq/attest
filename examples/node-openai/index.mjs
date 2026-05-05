@@ -9,8 +9,14 @@
 //   TRESOR_API_KEY=sk-... node index.mjs
 //   TRESOR_API_KEY=sk-... ATTEST_HOST=https://your-private-deployment.example.com node index.mjs
 
+import { readFileSync } from "node:fs";
+
 import OpenAI from "openai";
-import { createAttestedFetch, AttestationError } from "@tresorhq/attest";
+import {
+  createAttestedFetch,
+  AttestationError,
+  parseReleaseRoot,
+} from "@tresorhq/attest";
 
 const apiKey = process.env.TRESOR_API_KEY;
 if (!apiKey) {
@@ -25,10 +31,16 @@ const baseURL = new URL(
 
 const model = process.env.ATTEST_MODEL ?? "gpt-oss-120b";
 
+// Optional override for self-hosted deployments / local mock workloads.
+const releaseRootPath = process.env.TRESOR_RELEASE_ROOT_PATH;
+const releaseRootPubKey = releaseRootPath
+  ? parseReleaseRoot(readFileSync(releaseRootPath, "utf8"))
+  : undefined;
+
 const openai = new OpenAI({
   apiKey,
   baseURL,
-  fetch: createAttestedFetch(),
+  fetch: createAttestedFetch({ releaseRootPubKey }),
 });
 
 try {

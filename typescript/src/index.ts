@@ -11,28 +11,38 @@ export {
   TRUST_BUNDLE_SCHEMA_V1,
   WORKLOAD_MANIFEST_SCHEMA_V1,
   parseEnvelope,
+  parseEnvelopeAzVTPM,
   parseTrustBundle,
+  type AzVTPMQuote,
   type Envelope,
+  type EnvelopeAzVTPM,
   type MinTCB,
   type TrustBundle,
   type WorkloadManifest,
 } from "./envelope.js";
 
 export {
-  AttestationError,
+  AKBindingMismatchError,
   AMDRootMissingError,
+  AttestationError,
   BundleExpiredError,
   BundleMalformedError,
   BundleSignatureError,
   EnvelopeMalformedError,
+  HCLReportMalformedError,
   IdentityTagNotAllowedError,
   MeasurementNotAllowedError,
   ReportDataMismatchError,
+  RuntimeDataMalformedError,
   SchemaMismatchError,
   SNPParseError,
   SNPReportSignatureError,
   SPKIMismatchError,
   TCBBelowFloorError,
+  TPMQuoteMalformedError,
+  TPMQuotePCRDigestMismatchError,
+  TPMQuoteQualifyingDataMismatchError,
+  TPMQuoteSignatureInvalidError,
   VCEKChainInvalidError,
   WorkloadManifestMalformedError,
   WorkloadManifestMismatchError,
@@ -46,10 +56,13 @@ export { loadBundledReleaseRoot, parseReleaseRoot } from "./releaseRoot.js";
 
 export { verify, type VerifiedTuple, type VerifyOptions } from "./verify.js";
 
+export { verifyAzVTPM } from "./azVtpm.js";
+
 import {
   ENVELOPE_SCHEMA_V1,
   ENVELOPE_SCHEMA_V1_AZ_VTPM,
   parseEnvelope,
+  parseEnvelopeAzVTPM,
 } from "./envelope.js";
 import { SchemaMismatchError } from "./errors.js";
 import {
@@ -57,6 +70,7 @@ import {
   type VerifiedTuple as VerifiedTupleV1,
   type VerifyOptions as VerifyOptionsV1,
 } from "./verify.js";
+import { verifyAzVTPM } from "./azVtpm.js";
 
 /**
  * Schema-aware dispatcher.
@@ -87,10 +101,13 @@ export function verifyEnvelopeJson(
     return verifyV1(parsed, bundleJws, releaseRootPubKey, liveTlsSpki, options);
   }
   if (schema === ENVELOPE_SCHEMA_V1_AZ_VTPM) {
-    throw new Error(
-      "v1.az-snp-vtpm verification is not yet implemented in the TypeScript SDK " +
-        "(see docs/specs/proposed/azure-vtpm-attestation.md \u00a710 Phase H). " +
-        "Use the Go SDK for the Azure fleet.",
+    const parsed = parseEnvelopeAzVTPM(envelope);
+    return verifyAzVTPM(
+      parsed,
+      bundleJws,
+      releaseRootPubKey,
+      liveTlsSpki,
+      options,
     );
   }
   throw new SchemaMismatchError(

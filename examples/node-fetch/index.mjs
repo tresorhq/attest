@@ -8,18 +8,26 @@
 //   ATTEST_HOST=https://your-private-deployment.example.com node index.mjs
 //   ATTEST_PATH=/v1/models node index.mjs
 
-import { createAttestedFetch, AttestationError } from "@tresorhq/attest";
+import { readFileSync } from "node:fs";
+
+import {
+  createAttestedFetch,
+  AttestationError,
+  parseReleaseRoot,
+} from "@tresorhq/attest";
 
 const host = process.env.ATTEST_HOST ?? "https://api.tresor.co";
 const path = process.env.ATTEST_PATH ?? "/v1/models";
 const url = new URL(path, host).toString();
 
-// Transitional probe: the production fleet now serves the
-// `tresor.attestation/v1.az-snp-vtpm` envelope (Azure HCL vTPM
-// chain), which the TypeScript SDK does not yet verify. Until the
-// TPM-quote parser lands, exit cleanly with a clear message instead
-// of red CI. Tracked in tresor-platform docs/specs/proposed/azure-vtpm-attestation.md
-// Phase H. The Go SDK can verify this envelope today.
+// Optional override for self-hosted deployments / local mock workloads.
+const releaseRootPath = process.env.TRESOR_RELEASE_ROOT_PATH;
+const releaseRootPubKey = releaseRootPath
+  ? parseReleaseRoot(readFileSync(releaseRootPath, "utf8"))
+  : undefined;
+
+// Transitional probe: skip cleanly when the host is not serving an
+// attestation envelope right now (e.g. fleet down, ingress 502).
 const probeUrl = new URL("/attestation", host).toString();
 try {
   const probe = await fetch(probeUrl);
@@ -30,21 +38,12 @@ try {
     );
     process.exit(0);
   }
-  const env = await probe.json();
-  if (env?.schema === "tresor.attestation/v1.az-snp-vtpm") {
-    console.log(
-      `skip: ${host} serves schema=${env.schema}; ` +
-        "the TypeScript SDK az-snp-vtpm verifier is pending (Phase H). " +
-        "Use github.com/tresorhq/attest/go for the Azure fleet.",
-    );
-    process.exit(0);
-  }
 } catch (err) {
   console.log(`skip: probe of ${probeUrl} failed: ${err?.message ?? err}`);
   process.exit(0);
 }
 
-const attestedFetch = createAttestedFetch();
+const attestedFetch = createAttestedFetch({ releaseRootPubKey });
 
 try {
   console.log(`→ ${url}`);

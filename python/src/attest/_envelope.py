@@ -153,8 +153,77 @@ def _parse_rfc3339(s: str) -> datetime:
 
 __all__ = [
     "ENVELOPE_SCHEMA_V1",
+    "ENVELOPE_SCHEMA_V1_AZ_VTPM",
     "TRUST_BUNDLE_SCHEMA_V1",
+    "WORKLOAD_MANIFEST_SCHEMA_V1",
+    "AzVTPMQuote",
     "Envelope",
+    "EnvelopeAzVTPM",
     "MinTCB",
     "TrustBundle",
+    "WorkloadManifest",
 ]
+
+
+@dataclass(frozen=True, slots=True)
+class AzVTPMQuote:
+    """The ``tpm_quote`` sub-document of a v1.az-snp-vtpm envelope."""
+
+    message_b64: str
+    signature_b64: str
+    pcrs_sha256_hex: tuple[str, ...]
+
+    @classmethod
+    def from_dict(cls, raw: Mapping[str, Any]) -> AzVTPMQuote:
+        try:
+            return cls(
+                message_b64=str(raw["message_b64"]),
+                signature_b64=str(raw["signature_b64"]),
+                pcrs_sha256_hex=tuple(str(x).lower() for x in raw["pcrs_sha256_hex"]),
+            )
+        except (KeyError, TypeError, ValueError) as exc:
+            raise EnvelopeMalformedError(f"tpm_quote: {exc}") from exc
+
+
+@dataclass(frozen=True, slots=True)
+class EnvelopeAzVTPM:
+    """The JSON returned by ``GET /attestation`` on Azure SEV-SNP CVMs (spec §7,
+    ``v1.az-snp-vtpm`` profile)."""
+
+    schema: str
+    workload: str
+    hcl_report_b64: str
+    tpm_quote: AzVTPMQuote
+    vcek_chain_pem: str
+    tls_spki_sha256: str
+    workload_identity_tag: str
+    workload_identity_manifest_jws: str
+    trust_bundle_url: str
+    issued_at: str
+    max_age_seconds: int
+    ak_pub_b64: str = ""
+
+    @classmethod
+    def from_dict(cls, raw: Mapping[str, Any]) -> EnvelopeAzVTPM:
+        try:
+            env = cls(
+                schema=str(raw["schema"]),
+                workload=str(raw["workload"]),
+                hcl_report_b64=str(raw["hcl_report_b64"]),
+                tpm_quote=AzVTPMQuote.from_dict(raw["tpm_quote"]),
+                vcek_chain_pem=str(raw["vcek_chain_pem"]),
+                tls_spki_sha256=str(raw["tls_spki_sha256"]).lower(),
+                workload_identity_tag=str(raw["workload_identity_tag"]).lower(),
+                workload_identity_manifest_jws=str(raw["workload_identity_manifest_jws"]),
+                trust_bundle_url=str(raw["trust_bundle_url"]),
+                issued_at=str(raw["issued_at"]),
+                max_age_seconds=int(raw["max_age_seconds"]),
+                ak_pub_b64=str(raw.get("ak_pub_b64", "")),
+            )
+        except (KeyError, TypeError, ValueError) as exc:
+            raise EnvelopeMalformedError(f"missing/invalid field: {exc}") from exc
+        if env.schema != ENVELOPE_SCHEMA_V1_AZ_VTPM:
+            raise SchemaMismatchError(
+                f"envelope schema {env.schema!r} != {ENVELOPE_SCHEMA_V1_AZ_VTPM!r}"
+            )
+        return env
