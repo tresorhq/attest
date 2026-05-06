@@ -36,7 +36,6 @@ from attest._az_vtpm import (
     split_hcl_report,
 )
 from attest._snp import encode_report_signature
-
 from tests.conftest import (
     MEASUREMENT_HEX,
     SPKI_HEX,
@@ -352,4 +351,4 @@ def test_signature_invalid(az: AzFixture) -> None:
 
 
 # Re-export for other tests that wish to construct an Az fixture.
-__all__ = ["build_az_fixture", "build_manifest", "build_bundle"]
+__all__ = ["build_az_fixture", "build_bundle", "build_manifest"]

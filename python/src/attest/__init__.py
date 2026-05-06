@@ -18,6 +18,7 @@ and no application data is exchanged.
 
 from __future__ import annotations
 
+from ._az_vtpm import verify_az_vtpm
 from ._envelope import (
     ENVELOPE_SCHEMA_V1,
     ENVELOPE_SCHEMA_V1_AZ_VTPM,
@@ -58,7 +59,6 @@ from ._errors import (
     WorkloadManifestSignatureInvalidError,
     WorkloadManifestTagMismatchError,
 )
-from ._az_vtpm import verify_az_vtpm
 from ._release_root import load_bundled_release_root, parse_release_root
 from ._verify import VerifiedTuple, verify
 from .transport import AsyncAttestedTransport, AttestedTransport

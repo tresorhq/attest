@@ -17,7 +17,7 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-from cryptography.x509 import Certificate, load_pem_x509_certificates
+from cryptography.x509 import Certificate
 
 from ._bundle import verify_bundle
 from ._envelope import ENVELOPE_SCHEMA_V1_AZ_VTPM, EnvelopeAzVTPM
@@ -31,7 +31,6 @@ from ._errors import (
     ReportDataMismatchError,
     RuntimeDataMalformedError,
     SchemaMismatchError,
-    SNPParseError,
     SPKIMismatchError,
     TCBBelowFloorError,
     TPMQuoteMalformedError,
@@ -243,7 +242,8 @@ def split_hcl_report(hcl: bytes) -> tuple[bytes, bytes]:
     snp_report = hcl[_HCL_HEADER_SIZE : _HCL_HEADER_SIZE + _HCL_SNP_SIZE]
     var_off = _HCL_HEADER_SIZE + _HCL_SNP_SIZE
     outer_size = struct.unpack_from("<I", hcl, var_off)[0]
-    if outer_size < _HCL_INNER_TLV_HEADER_SIZE or outer_size > len(hcl) - var_off - _HCL_VAR_HEADER_SIZE:
+    max_outer = len(hcl) - var_off - _HCL_VAR_HEADER_SIZE
+    if outer_size < _HCL_INNER_TLV_HEADER_SIZE or outer_size > max_outer:
         raise HCLReportMalformedError(f"bad outer var-data size {outer_size}")
     payload_start = var_off + _HCL_VAR_HEADER_SIZE
     payload = hcl[payload_start : payload_start + outer_size]
