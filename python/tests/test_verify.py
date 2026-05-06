@@ -279,3 +279,66 @@ def test_verify_rejects_workload_manifest_role_mismatch(
             release_root_pubkey=bundle.release_root_pubkey,
             live_tls_spki=_spki(),
         )
+
+
+def test_verify_accepts_chain_with_multiple_roots(
+    chain, envelope_dict, manifest, release_root_priv
+) -> None:  # type: ignore[no-untyped-def]
+    """Trust bundle's amd_root_ca_pem may concatenate several self-signed
+    AMD roots (Milan ARK + Genoa ARK + Turin ARK during a fleet
+    migration). Verification must succeed when the chain is rooted at
+    *any one* of them.
+    """
+    from datetime import datetime, timedelta, timezone
+
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import NameOID
+
+    from attest._bundle import sign_bundle
+
+    # Stand-in for a different CPU generation's ARK (e.g. Genoa).
+    other_key = ec.generate_private_key(ec.SECP384R1())
+    other_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Other Gen ARK")])
+    now = datetime.now(timezone.utc)
+    other_root = (
+        x509.CertificateBuilder()
+        .subject_name(other_name)
+        .issuer_name(other_name)
+        .public_key(other_key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - timedelta(minutes=5))
+        .not_valid_after(now + timedelta(days=3650))
+        .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
+        .sign(other_key, hashes.SHA384())
+    )
+    other_pem = other_root.public_bytes(serialization.Encoding.PEM).decode()
+
+    iso_now = now.isoformat().replace("+00:00", "Z")
+    iso_far = (now + timedelta(days=30)).isoformat().replace("+00:00", "Z")
+
+    for label, multi_pem in (
+        ("real_then_other", chain.root_pem + other_pem),
+        ("other_then_real", other_pem + chain.root_pem),
+    ):
+        payload = {
+            "schema": "tresor.trust-bundle/v1",
+            "version": 1,
+            "workload": "router",
+            "issued_at": iso_now,
+            "valid_until": iso_far,
+            "allowed_hw_measurements": ["ab" * 48],
+            "allowed_workload_identity_tags": [manifest.tag_hex],
+            "min_tcb": {"boot_loader": 0, "snp": 0, "microcode": 0},
+            "amd_root_ca_pem": multi_pem,
+        }
+        jws = sign_bundle(payload, release_root_priv)
+        env = Envelope.from_dict(envelope_dict)
+        tup = verify(
+            envelope=env,
+            bundle_jws=jws,
+            release_root_pubkey=release_root_priv.public_key(),
+            live_tls_spki=_spki(),
+        )
+        assert tup.measurement == "ab" * 48, f"{label}: unexpected measurement"

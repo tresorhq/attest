@@ -251,4 +251,30 @@ describe("verify (full §9.2)", () => {
       WorkloadManifestMismatchError,
     );
   });
+
+  it("accepts a bundle whose amd_root_ca_pem concatenates several roots", async () => {
+    // Dual-fleet migration: bundle lists Milan ARK + Genoa ARK + Turin
+    // ARK so chains rooted at any of them verify. Verifier must pick
+    // the matching root by issuer/subject, not require a single root.
+    const real = await buildChain();
+    const other = await buildChain({ rootCn: "Other Gen ARK" }); // stand-in for "another CPU gen ARK"
+
+    for (const [label, multiPem] of [
+      ["real_then_other", real.rootPem + other.rootPem],
+      ["other_then_real", other.rootPem + real.rootPem],
+    ] as const) {
+      const { bundle, manifest, releaseRootPub } = setupRelease(real, {
+        amdRootCaPem: multiPem,
+      });
+      const report = buildSnpReport(real, { tagHex: manifest.tagHex });
+      const env = parseEnvelope(
+        envelopeDict(real, report, {
+          tagHex: manifest.tagHex,
+          manifestJws: manifest.jws,
+        }),
+      );
+      const tup = verify(env, bundle.jws, releaseRootPub, liveSpki());
+      expect(tup.measurement, label).toBeTruthy();
+    }
+  });
 });

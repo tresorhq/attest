@@ -174,3 +174,36 @@ func generateSelfSignedRootPEM(t *testing.T) string {
 
 // Compile-time guard kept (none needed currently).
 var _ = strings.Contains
+
+// TestVerifyVCEKChain_MultipleRoots confirms a trust bundle whose
+// amd_root_ca_pem concatenates several self-signed AMD roots (e.g.
+// Milan ARK + Genoa ARK + Turin ARK) verifies correctly as long as one
+// of them is the actual issuer of the chain. This is the dual-fleet
+// migration story: during a cutover, the published bundle lists every
+// CPU generation in the active fleet, and the SDK accepts evidence
+// rooted at any of them.
+func TestVerifyVCEKChain_MultipleRoots(t *testing.T) {
+	report, chain, milanARK, _ := loadRealChain(t)
+	otherRoot := generateSelfSignedRootPEM(t) // stand-in for "Genoa ARK"
+
+	cases := []struct {
+		name string
+		pem  string
+	}{
+		{"milan_then_genoa", milanARK + otherRoot},
+		{"genoa_then_milan", otherRoot + milanARK},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := verifyVCEKChainAndReport(report, chain, tc.pem, fixtureCertTime); err != nil {
+				t.Fatalf("multi-root bundle: %v", err)
+			}
+		})
+	}
+
+	// And: a bundle with only the unrelated root must still fail, so the
+	// multi-root acceptance is not just "trust anybody".
+	if err := verifyVCEKChainAndReport(report, chain, otherRoot, fixtureCertTime); !errors.Is(err, ErrVCEKChainInvalid) {
+		t.Fatalf("only-unrelated root: err=%v, want ErrVCEKChainInvalid", err)
+	}
+}

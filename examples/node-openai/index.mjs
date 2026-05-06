@@ -6,8 +6,8 @@
 // before any prompt or completion is exchanged.
 //
 // Usage:
-//   TRESOR_API_KEY=sk-... node index.mjs
-//   TRESOR_API_KEY=sk-... ATTEST_HOST=https://your-private-deployment.example.com node index.mjs
+//   TRESOR_API_KEY=tr_live_... node index.mjs
+//   TRESOR_API_KEY=tr_live_... ATTEST_HOST=https://your-private-deployment.example.com node index.mjs
 
 import { readFileSync } from "node:fs";
 
@@ -20,7 +20,7 @@ import {
 
 const apiKey = process.env.TRESOR_API_KEY;
 if (!apiKey) {
-  console.error("set TRESOR_API_KEY=sk-... before running");
+  console.error("set TRESOR_API_KEY=tr_live_... before running");
   process.exit(1);
 }
 

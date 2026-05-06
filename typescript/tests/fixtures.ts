@@ -81,15 +81,18 @@ async function exportPrivateKeyAsKeyObject(key: CryptoKey): Promise<KeyObject> {
   });
 }
 
-export async function buildChain(): Promise<SyntheticChain> {
+export async function buildChain(opts: {
+  rootCn?: string;
+} = {}): Promise<SyntheticChain> {
+  const rootCn = opts.rootCn ?? "Synthetic AMD ARK";
   const rootKp = await buildEcdsaP384KeyPair();
-  const root = await buildCert("Synthetic AMD ARK", rootKp, null, true, 3650);
+  const root = await buildCert(rootCn, rootKp, null, true, 3650);
 
   const askKp = await buildEcdsaP384KeyPair();
   const ask = await buildCert(
     "Synthetic ASK",
     askKp,
-    { name: "Synthetic AMD ARK", key: rootKp.privateKey },
+    { name: rootCn, key: rootKp.privateKey },
     true,
     1825,
   );

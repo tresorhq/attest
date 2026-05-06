@@ -11,7 +11,7 @@ Tresor enclave with every request verified by `@tresorhq/attest`.
 
 pnpm install
 
-export TRESOR_API_KEY=sk-...   # issued via console.tresor.co
+export TRESOR_API_KEY=tr_live_...   # issued via console.tresor.co
 pnpm start
 ```
 
@@ -20,7 +20,7 @@ Override the host or model:
 ```bash
 ATTEST_HOST=https://your-private-deployment.example.com \
 ATTEST_MODEL=gpt-oss-120b \
-TRESOR_API_KEY=sk-... \
+TRESOR_API_KEY=tr_live_... \
 pnpm start
 ```
 
