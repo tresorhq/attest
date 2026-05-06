@@ -105,7 +105,7 @@ export function verifyAzVTPM(
   const rdHash = createHash("sha256").update(runtimeData).digest();
   if (!constantTimeEqual(rd.subarray(0, 32), rdHash)) {
     throw new AKBindingMismatchError(
-      `SNP REPORT_DATA[0:32]=${rd.subarray(0, 32).toString("hex")} != sha256(runtime_data)=${rdHash.toString("hex")}`,
+      `SNP REPORT_DATA[0:32]=${Buffer.from(rd.subarray(0, 32)).toString("hex")} != sha256(runtime_data)=${rdHash.toString("hex")}`,
     );
   }
 

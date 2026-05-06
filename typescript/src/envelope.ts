@@ -232,6 +232,7 @@ export function parseEnvelopeAzVTPM(raw: unknown): EnvelopeAzVTPM {
   }
   let env: EnvelopeAzVTPM;
   try {
+    const akPubB64Raw = r["ak_pub_b64"];
     env = {
       schema: asString(r["schema"], "schema"),
       workload: asString(r["workload"], "workload"),
@@ -257,10 +258,7 @@ export function parseEnvelopeAzVTPM(raw: unknown): EnvelopeAzVTPM {
       trustBundleUrl: asString(r["trust_bundle_url"], "trust_bundle_url"),
       issuedAt: asString(r["issued_at"], "issued_at"),
       maxAgeSeconds: asNumber(r["max_age_seconds"], "max_age_seconds"),
-      akPubB64:
-        typeof r["ak_pub_b64"] === "string"
-          ? (r["ak_pub_b64"] as string)
-          : undefined,
+      ...(typeof akPubB64Raw === "string" ? { akPubB64: akPubB64Raw } : {}),
     };
   } catch (e) {
     if (e instanceof EnvelopeMalformedError) throw e;
