@@ -20,6 +20,11 @@ go get github.com/tresorhq/attest/go/attest
 ```go
 import "github.com/tresorhq/attest/go/attest"
 
+releaseRoot, err := attest.LoadBundledReleaseRoot() // pinned to this SDK build
+if err != nil {
+    // handle error
+}
+
 tuple, err := attest.Verify(attest.Inputs{
     Envelope:          envelope,            // GET /attestation
     BundleJWS:         bundleJWS,           // GET <trust_bundle_url>
@@ -28,6 +33,11 @@ tuple, err := attest.Verify(attest.Inputs{
     Now:               time.Now(),
 })
 ```
+
+`LoadBundledReleaseRoot` returns the release-root key shipped with the SDK
+build (mirrors the Python and TypeScript SDKs). Callers that want to pin
+to a different key — e.g. integration tests or air-gapped environments —
+can pass any `ed25519.PublicKey` directly.
 
 See [`attest/attest.go`](./attest/attest.go) for the full `Inputs` /
 `VerifiedTuple` shapes and the sentinel error list.
