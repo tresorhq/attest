@@ -1,0 +1,40 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", ":dependencyDashboard"],
+  "schedule": ["before 9am on the first day of the month"],
+  "minimumReleaseAge": "14 days",
+  "prHourlyLimit": 0,
+  "prConcurrentLimit": 10,
+  "rebaseWhen": "conflicted",
+  "packageRules": [
+    {
+      "matchUpdateTypes": ["minor", "major"],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "Group all GitHub Actions patch bumps into a single PR",
+      "matchManagers": ["github-actions"],
+      "matchUpdateTypes": ["patch", "digest"],
+      "groupName": "github-actions"
+    },
+    {
+      "description": "Group Go module patch bumps",
+      "matchManagers": ["gomod"],
+      "matchUpdateTypes": ["patch"],
+      "groupName": "go modules"
+    },
+    {
+      "description": "Group Python patch bumps",
+      "matchManagers": ["pep621", "pip_requirements"],
+      "matchUpdateTypes": ["patch"],
+      "groupName": "python deps"
+    },
+    {
+      "description": "Group npm patch bumps",
+      "matchManagers": ["npm"],
+      "matchUpdateTypes": ["patch"],
+      "groupName": "npm deps"
+    }
+  ],
+  "ignorePaths": ["**/fixtures/**", "**/testdata/**", "**/data/**"]
+}
