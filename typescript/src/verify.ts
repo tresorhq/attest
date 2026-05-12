@@ -7,7 +7,12 @@
  * here; the network code lives in `./fetch.ts`.
  */
 
-import { createHash, createPublicKey, type KeyObject, X509Certificate } from "node:crypto";
+import {
+  createHash,
+  createPublicKey,
+  type KeyObject,
+  X509Certificate,
+} from "node:crypto";
 
 import { verifyBundle } from "./bundle.js";
 import type { Envelope, WorkloadManifest } from "./envelope.js";

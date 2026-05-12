@@ -204,9 +204,7 @@ export function parseTrustBundle(raw: unknown): TrustBundle {
   return bundle;
 }
 
-function parseDelegatedKeys(
-  raw: unknown,
-): { delegatedKeys?: DelegatedKeys } {
+function parseDelegatedKeys(raw: unknown): { delegatedKeys?: DelegatedKeys } {
   if (raw === undefined || raw === null) return {};
   if (typeof raw !== "object" || Array.isArray(raw)) {
     throw new BundleMalformedError(

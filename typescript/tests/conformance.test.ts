@@ -16,7 +16,13 @@ import { describe, expect, it } from "vitest";
 
 import { parseEnvelope, verify } from "../src/index.js";
 
-const CONFORMANCE_ROOT = resolve(__dirname, "..", "..", "conformance", "fixtures");
+const CONFORMANCE_ROOT = resolve(
+  __dirname,
+  "..",
+  "..",
+  "conformance",
+  "fixtures",
+);
 
 const FIXTURE_SETS: Array<{ id: string; dir: string }> = [
   { id: "v1", dir: join(CONFORMANCE_ROOT, "v1") },
