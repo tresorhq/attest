@@ -81,9 +81,11 @@ async function exportPrivateKeyAsKeyObject(key: CryptoKey): Promise<KeyObject> {
   });
 }
 
-export async function buildChain(opts: {
-  rootCn?: string;
-} = {}): Promise<SyntheticChain> {
+export async function buildChain(
+  opts: {
+    rootCn?: string;
+  } = {},
+): Promise<SyntheticChain> {
   const rootCn = opts.rootCn ?? "Synthetic AMD ARK";
   const rootKp = await buildEcdsaP384KeyPair();
   const root = await buildCert(rootCn, rootKp, null, true, 3650);
@@ -248,7 +250,9 @@ export function buildBundle(
     amd_root_ca_pem: opts.amdRootCaPem ?? chain.rootPem,
     receipt_jwks: { keys: [] },
   };
-  const jws = signBundle(payload, privateKey, { sigTransform: opts.sigTransform });
+  const jws = signBundle(payload, privateKey, {
+    sigTransform: opts.sigTransform,
+  });
   return {
     jws,
     payload,
