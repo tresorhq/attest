@@ -72,6 +72,32 @@ type TrustBundle struct {
 	MinTCB                      MinTCB         `json:"min_tcb"`
 	AMDRootCAPEM                string         `json:"amd_root_ca_pem"`
 	ReceiptJWKS                 map[string]any `json:"receipt_jwks"`
+
+	// DelegatedKeys, when non-nil, names downstream signing keys that
+	// the bundle's release-root key endorses (spec §10 two-tier model,
+	// added 2026-05). When DelegatedKeys.WorkloadManifest is present,
+	// SDKs verify the in-image workload-identity manifest JWS under
+	// that key instead of under the release-root key. Older bundles
+	// omit this field entirely; SDKs then fall back to the release-
+	// root key (single-key model, back-compat).
+	DelegatedKeys *DelegatedKeys `json:"delegated_keys,omitempty"`
+}
+
+// DelegatedKeys lists keys the release-root authorizes via this bundle.
+// Only `workload_manifest` is defined today; the struct is open so the
+// schema can grow without breaking older verifiers.
+type DelegatedKeys struct {
+	WorkloadManifest *DelegatedKey `json:"workload_manifest,omitempty"`
+}
+
+// DelegatedKey is one delegated Ed25519 key advertised in the bundle.
+// Verifiers MUST treat the bundle JWS signature as the authorization
+// for this key — the release root signs the bundle, the bundle names
+// the delegate, the delegate signs the in-image manifest.
+type DelegatedKey struct {
+	Kid          string `json:"kid"`
+	Alg          string `json:"alg"`            // "EdDSA"
+	RawPubkeyHex string `json:"raw_pubkey_hex"` // 64 hex chars (32-byte Ed25519)
 }
 
 // MinTCB lists the TCB floor the bundle requires.
@@ -200,19 +226,37 @@ func Verify(in Inputs) (*VerifiedTuple, error) {
 	// Step 7 / 7a / 7b: workload-identity manifest binding
 	// (spec workload-bound-attestation §6).
 	//
-	//   7  — verify JWS signature under release root (binds the manifest
-	//        to the same authority that signs the trust bundle).
+	//   7  — verify JWS signature under the workload-manifest key
+	//        (delegated by the release root via the bundle's
+	//        `delegated_keys.workload_manifest` field, spec §10). For
+	//        bundles without that field (pre-2026-05) we fall back to
+	//        the release-root key, preserving back-compat.
 	//   7a — SHA-256(jws) == workload_identity_tag (binds the JWS bytes
 	//        to the tag the workload submitted; the tag is in turn bound
 	//        into REPORT_DATA, so the SNP report attests to *these*
 	//        signed bytes).
 	//   7b — manifest.workload == envelope.workload (a router image
 	//        cannot present an orchestrator manifest).
+	manifestKey := in.ReleaseRootPubKey
+	if bundle.DelegatedKeys != nil && bundle.DelegatedKeys.WorkloadManifest != nil {
+		dk := bundle.DelegatedKeys.WorkloadManifest
+		if dk.Alg != "" && dk.Alg != "EdDSA" {
+			return nil, fmt.Errorf("%w: delegated workload_manifest alg=%q (only EdDSA supported)", ErrUnsupportedJWSAlgo, dk.Alg)
+		}
+		raw, err := hex.DecodeString(dk.RawPubkeyHex)
+		if err != nil {
+			return nil, fmt.Errorf("%w: delegated workload_manifest raw_pubkey_hex: %v", ErrWorkloadManifestMalformed, err)
+		}
+		if len(raw) != ed25519.PublicKeySize {
+			return nil, fmt.Errorf("%w: delegated workload_manifest raw_pubkey_hex wrong size: %d", ErrWorkloadManifestMalformed, len(raw))
+		}
+		manifestKey = ed25519.PublicKey(raw)
+	}
 	manifest, err := verifyWorkloadIdentityManifest(
 		in.Envelope.WorkloadIdentityManifestJWS,
 		in.Envelope.WorkloadIdentityTag,
 		in.Envelope.Workload,
-		in.ReleaseRootPubKey,
+		manifestKey,
 	)
 	if err != nil {
 		return nil, err

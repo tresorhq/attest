@@ -35,8 +35,30 @@ func conformanceDir(t *testing.T) string {
 }
 
 func TestConformance_V1(t *testing.T) {
-	dir := conformanceDir(t)
+	cases := []struct {
+		name string
+		dir  string
+	}{
+		{name: "v1", dir: "v1"},
+		{name: "v1.delegated", dir: "v1.delegated"},
+	}
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("getwd: %v", err)
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := filepath.Join(wd, "..", "..", "conformance", "fixtures", tc.dir)
+			if _, err := os.Stat(dir); err != nil {
+				t.Skipf("conformance fixtures not present at %s: %v", dir, err)
+			}
+			runConformance(t, dir)
+		})
+	}
+}
 
+func runConformance(t *testing.T, dir string) {
+	t.Helper()
 	envBytes, err := os.ReadFile(filepath.Join(dir, "envelope.json"))
 	if err != nil {
 		t.Fatalf("read envelope: %v", err)

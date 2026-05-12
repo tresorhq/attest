@@ -17,6 +17,9 @@ conformance/
       release-root.pub.pem      # release root Ed25519 pubkey
       live_tls_spki.bin         # raw bytes the verifier should pass as live SPKI
       expected.json             # the VerifiedTuple every SDK must return
+    v1.delegated/               # same shape; bundle delegates manifest signing
+      ...                       # bundle has delegated_keys.workload_manifest;
+      workload-manifest.pub.pem # the delegated key (informational)
     v1.az-snp-vtpm/             # captured Azure HCL vTPM envelope (Phase 4)
       ...                       # may be absent in dev branches; tests skip
   cmd/
@@ -29,7 +32,14 @@ conformance/
 ```bash
 cd conformance/cmd/gen-v1
 go run . ../../fixtures/v1
+go run . -delegated ../../fixtures/v1.delegated
 ```
+
+The `-delegated` flag emits a fixture whose trust bundle includes
+`delegated_keys.workload_manifest` (spec §10) and whose in-image
+manifest JWS is signed by that delegated key — exercising the two-tier
+verification path. SDKs that don't honour the delegation field will
+fail the manifest-signature step on this fixture.
 
 Fixtures are deterministic in shape but use freshly-generated keys; the
 SHA-256 of the files will change every regeneration. The Go test suite,

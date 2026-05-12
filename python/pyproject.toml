@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "tresorhq-attest"
-version = "0.1.0a1"
+version = "0.1.0a2"
 description = "Verifier and httpx transport for the Tresor attested-API-pinning protocol (AMD SEV-SNP)."
 readme = "README.md"
 requires-python = ">=3.10"

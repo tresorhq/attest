@@ -124,11 +124,43 @@ def verify(
 
     # Step 7 / 7a / 7b: workload-identity manifest binding
     # (spec workload-bound-attestation §6).
+    #
+    # Verify the in-image manifest JWS under the delegated workload-
+    # manifest key (spec §10) when the bundle advertises one; otherwise
+    # fall back to the release-root key for back-compat with bundles
+    # signed before the two-tier model (pre-2026-05).
+    manifest_key: Ed25519PublicKey = release_root_pubkey
+    if (
+        bundle.delegated_keys is not None
+        and bundle.delegated_keys.workload_manifest is not None
+    ):
+        dk = bundle.delegated_keys.workload_manifest
+        if dk.alg and dk.alg != "EdDSA":
+            from ._errors import WorkloadManifestMalformedError
+
+            raise WorkloadManifestMalformedError(
+                f"delegated workload_manifest alg={dk.alg!r} (only EdDSA supported)"
+            )
+        try:
+            raw = bytes.fromhex(dk.raw_pubkey_hex)
+        except ValueError as exc:
+            from ._errors import WorkloadManifestMalformedError
+
+            raise WorkloadManifestMalformedError(
+                f"delegated workload_manifest raw_pubkey_hex: {exc}"
+            ) from exc
+        if len(raw) != 32:
+            from ._errors import WorkloadManifestMalformedError
+
+            raise WorkloadManifestMalformedError(
+                f"delegated workload_manifest raw_pubkey_hex wrong size: {len(raw)}"
+            )
+        manifest_key = Ed25519PublicKey.from_public_bytes(raw)
     workload_manifest = verify_workload_manifest(
         envelope.workload_identity_manifest_jws,
         envelope.workload_identity_tag,
         envelope.workload,
-        release_root_pubkey,
+        manifest_key,
     )
 
     # Step 6: TCB floor.

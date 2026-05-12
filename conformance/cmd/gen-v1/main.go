@@ -28,6 +28,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"flag"
 	"fmt"
 	"log"
 	"math/big"
@@ -50,17 +51,41 @@ const (
 )
 
 func main() {
-	if len(os.Args) != 2 {
-		log.Fatalf("usage: gen-v1 <outdir>")
+	delegated := flag.Bool("delegated", false,
+		"emit a fixture set whose bundle includes delegated_keys.workload_manifest "+
+			"and whose in-image manifest is signed by that delegated key (spec §10).")
+	flag.Usage = func() {
+		fmt.Fprintf(flag.CommandLine.Output(),
+			"usage: gen-v1 [-delegated] <outdir>\n")
+		flag.PrintDefaults()
 	}
-	outdir := os.Args[1]
+	flag.Parse()
+	if flag.NArg() != 1 {
+		flag.Usage()
+		os.Exit(2)
+	}
+	outdir := flag.Arg(0)
 	if err := os.MkdirAll(outdir, 0o755); err != nil {
 		log.Fatalf("mkdir %s: %v", outdir, err)
 	}
 
-	// 1. Release root keypair.
+	// 1. Release-root keypair (signs the trust bundle).
 	rootPub, rootPriv, err := ed25519.GenerateKey(rand.Reader)
 	must("ed25519 gen", err)
+
+	// 1b. Workload-manifest keypair (delegated mode only). Distinct from
+	// the release root: the bundle binds it via delegated_keys, and the
+	// in-image manifest JWS is signed by it. This mirrors the production
+	// two-tier model where the release root lives on a YubiKey and the
+	// workload-manifest key is provisioned to CI as a PEM secret.
+	var (
+		manifestPriv = rootPriv
+		manifestPub  = rootPub
+	)
+	if *delegated {
+		manifestPub, manifestPriv, err = ed25519.GenerateKey(rand.Reader)
+		must("ed25519 gen workload-manifest", err)
+	}
 
 	// 2. Live TLS SPKI placeholder — fixed 32 bytes for determinism.
 	liveSPKI := make([]byte, 32)
@@ -89,7 +114,7 @@ func main() {
 			"builder":    "conformance/gen-v1",
 		},
 	}
-	manifestJWS := signJWS(manifest, rootPriv)
+	manifestJWS := signJWS(manifest, manifestPriv)
 	tagSum := sha256.Sum256([]byte(manifestJWS))
 	tagHex := hex.EncodeToString(tagSum[:])
 
@@ -126,6 +151,21 @@ func main() {
 		"amd_root_ca_pem": rootPEM,
 		"receipt_jwks":    map[string]any{"keys": []any{}},
 	}
+	if *delegated {
+		// Bind the workload-manifest key into the bundle. Verifiers
+		// MUST use this key (not release-root) to verify the in-image
+		// manifest JWS when this field is present.
+		spki, err := x509.MarshalPKIXPublicKey(manifestPub)
+		must("marshal manifest pub", err)
+		kidSum := sha256.Sum256(spki)
+		bundle["delegated_keys"] = map[string]any{
+			"workload_manifest": map[string]any{
+				"kid":            hex.EncodeToString(kidSum[:8]),
+				"alg":            "EdDSA",
+				"raw_pubkey_hex": hex.EncodeToString(manifestPub),
+			},
+		}
+	}
 	bundleJWS := signJWS(bundle, rootPriv)
 
 	// 7. Envelope.
@@ -159,6 +199,12 @@ func main() {
 	writeJSON(filepath.Join(outdir, "envelope.json"), envelope)
 	write(filepath.Join(outdir, "bundle.jws"), []byte(bundleJWS))
 	write(filepath.Join(outdir, "release-root.pub.pem"), ed25519PubPEM(rootPub))
+	if *delegated {
+		// Informational: the delegated key the bundle binds.
+		// Verifiers don't need this file (they extract the key from
+		// the bundle), but committing it makes audit easier.
+		write(filepath.Join(outdir, "workload-manifest.pub.pem"), ed25519PubPEM(manifestPub))
+	}
 	write(filepath.Join(outdir, "live_tls_spki.bin"), liveSPKI)
 	writeJSON(filepath.Join(outdir, "expected.json"), expected)
 	fmt.Printf("wrote conformance fixtures to %s\n", outdir)

@@ -99,6 +99,54 @@ class MinTCB:
 
 
 @dataclass(frozen=True, slots=True)
+class DelegatedKey:
+    """An Ed25519 key delegated by the bundle's release-root key.
+
+    Verifiers MUST treat the bundle JWS signature as the authorization
+    for this key — the release root signs the bundle, the bundle names
+    the delegate, the delegate signs the in-image manifest.
+    """
+
+    kid: str
+    alg: str
+    raw_pubkey_hex: str
+
+    @classmethod
+    def from_dict(cls, raw: Mapping[str, Any]) -> DelegatedKey:
+        try:
+            return cls(
+                kid=str(raw["kid"]),
+                alg=str(raw["alg"]),
+                raw_pubkey_hex=str(raw["raw_pubkey_hex"]).lower(),
+            )
+        except (KeyError, TypeError, ValueError) as exc:
+            raise BundleMalformedError(f"delegated_key: {exc}") from exc
+
+
+@dataclass(frozen=True, slots=True)
+class DelegatedKeys:
+    """Keys the release-root authorizes via this bundle (spec §10).
+
+    Only ``workload_manifest`` is defined today; the dataclass is open
+    so the schema can grow without breaking older verifiers.
+    """
+
+    workload_manifest: DelegatedKey | None = None
+
+    @classmethod
+    def from_dict(cls, raw: Mapping[str, Any] | None) -> DelegatedKeys | None:
+        if raw is None:
+            return None
+        if not isinstance(raw, Mapping):
+            raise BundleMalformedError(
+                f"delegated_keys: expected object, got {type(raw).__name__}"
+            )
+        wm_raw = raw.get("workload_manifest")
+        wm = DelegatedKey.from_dict(wm_raw) if wm_raw is not None else None
+        return cls(workload_manifest=wm)
+
+
+@dataclass(frozen=True, slots=True)
 class TrustBundle:
     """The JSON payload of the trust-bundle JWS (spec §8)."""
 
@@ -112,6 +160,12 @@ class TrustBundle:
     min_tcb: MinTCB
     amd_root_ca_pem: str
     receipt_jwks: Mapping[str, Any] = field(default_factory=dict)
+    # Two-tier delegation (spec §10, added 2026-05). When set, the SDK
+    # verifies the in-image workload-identity manifest JWS under
+    # ``delegated_keys.workload_manifest`` instead of under the bundle
+    # signing key (release root). Older bundles omit this field; the
+    # SDK then falls back to the release-root key (single-key model).
+    delegated_keys: DelegatedKeys | None = None
 
     @classmethod
     def from_dict(cls, raw: Mapping[str, Any]) -> TrustBundle:
@@ -131,6 +185,7 @@ class TrustBundle:
                 min_tcb=MinTCB.from_dict(raw["min_tcb"]),
                 amd_root_ca_pem=str(raw.get("amd_root_ca_pem", "")),
                 receipt_jwks=dict(raw.get("receipt_jwks", {})),
+                delegated_keys=DelegatedKeys.from_dict(raw.get("delegated_keys")),
             )
         except (KeyError, TypeError, ValueError) as exc:
             raise BundleMalformedError(f"missing/invalid field: {exc}") from exc
@@ -157,6 +212,8 @@ __all__ = [
     "TRUST_BUNDLE_SCHEMA_V1",
     "WORKLOAD_MANIFEST_SCHEMA_V1",
     "AzVTPMQuote",
+    "DelegatedKey",
+    "DelegatedKeys",
     "Envelope",
     "EnvelopeAzVTPM",
     "MinTCB",

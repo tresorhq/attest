@@ -58,6 +58,26 @@ export interface TrustBundle {
   readonly minTcb: MinTCB;
   readonly amdRootCaPem: string;
   readonly receiptJwks: Readonly<Record<string, unknown>>;
+  /**
+   * Two-tier delegation (spec §10, added 2026-05). When set, the SDK
+   * verifies the in-image workload-identity manifest JWS under
+   * `delegatedKeys.workloadManifest` instead of under the bundle
+   * signing key (release root). Older bundles omit this field; SDKs
+   * then fall back to the release-root key (single-key model).
+   */
+  readonly delegatedKeys?: DelegatedKeys;
+}
+
+/** An Ed25519 key delegated by the bundle's release-root key. */
+export interface DelegatedKey {
+  readonly kid: string;
+  readonly alg: string;
+  readonly rawPubkeyHex: string;
+}
+
+/** Keys the release-root authorizes via this bundle (spec §10). */
+export interface DelegatedKeys {
+  readonly workloadManifest?: DelegatedKey;
 }
 
 function asString(v: unknown, field: string): string {
@@ -179,8 +199,49 @@ export function parseTrustBundle(raw: unknown): TrustBundle {
       typeof r["receipt_jwks"] === "object" && r["receipt_jwks"] !== null
         ? (r["receipt_jwks"] as Record<string, unknown>)
         : {},
+    ...parseDelegatedKeys(r["delegated_keys"]),
   };
   return bundle;
+}
+
+function parseDelegatedKeys(
+  raw: unknown,
+): { delegatedKeys?: DelegatedKeys } {
+  if (raw === undefined || raw === null) return {};
+  if (typeof raw !== "object" || Array.isArray(raw)) {
+    throw new BundleMalformedError(
+      "trust bundle delegated_keys is not an object",
+    );
+  }
+  const r = raw as Record<string, unknown>;
+  const wmRaw = r["workload_manifest"];
+  if (wmRaw === undefined || wmRaw === null) {
+    return { delegatedKeys: {} };
+  }
+  if (typeof wmRaw !== "object" || Array.isArray(wmRaw)) {
+    throw new BundleMalformedError(
+      "trust bundle delegated_keys.workload_manifest is not an object",
+    );
+  }
+  const wm = wmRaw as Record<string, unknown>;
+  if (
+    typeof wm["kid"] !== "string" ||
+    typeof wm["alg"] !== "string" ||
+    typeof wm["raw_pubkey_hex"] !== "string"
+  ) {
+    throw new BundleMalformedError(
+      "delegated_keys.workload_manifest missing kid/alg/raw_pubkey_hex",
+    );
+  }
+  return {
+    delegatedKeys: {
+      workloadManifest: {
+        kid: wm["kid"] as string,
+        alg: wm["alg"] as string,
+        rawPubkeyHex: (wm["raw_pubkey_hex"] as string).toLowerCase(),
+      },
+    },
+  };
 }
 
 function parseRfc3339(s: string): Date {

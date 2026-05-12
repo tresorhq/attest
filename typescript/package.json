@@ -1,6 +1,6 @@
 {
   "name": "@tresorhq/attest",
-  "version": "0.2.0-alpha.1",
+  "version": "0.2.0-alpha.2",
   "description": "Client-side verifier for the Tresor attested-API-pinning protocol. Pin every HTTPS request to an SEV-SNP attested binary.",
 
   "license": "Apache-2.0",

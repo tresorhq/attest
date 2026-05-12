@@ -175,6 +175,36 @@ Verify on <https://pkg.go.dev/github.com/tresorhq/attest/go>.
 
 ---
 
+## Two-tier signing (release-root + workload-manifest delegate)
+
+Since the 2026-05 spec extension (§10), trust bundles MAY carry a
+`delegated_keys.workload_manifest` Ed25519 key. When present, SDKs verify
+the in-image workload-identity manifest JWS under that delegate; when
+absent, SDKs fall back to the release-root key.
+
+Operationally this means:
+
+- The **release root** (YubiKey) signs the bundle only. It never touches
+  CI again after the bundle is published.
+- The **workload-manifest key** is provisioned to CI as a PEM secret
+  (`WORKLOAD_MANIFEST_SIGNING_KEY_PEM_{TEST,PROD}` in `tresor-platform`)
+  and is used by image-build workflows to sign the in-image JWS.
+
+Releases that materially change the verifier's handling of
+`delegated_keys` (or the schema thereof) should:
+
+1. Ship a `v1.delegated/` conformance fixture covering the change (see
+   `conformance/cmd/gen-v1 -delegated`).
+2. Bump all three SDKs in lockstep — a verifier that ignores the field
+   would silently lose the chain-of-trust property.
+3. Note the change in `RELEASING.md` history if the schema grew.
+
+Rotating just the workload-manifest key does **not** require an SDK
+release: the new key ships in the next signed bundle and SDKs read it
+from there. Only release-root rotation requires re-pinning in SDKs.
+
+---
+
 ## Coordinated trust-root rotation
 
 When the release-root key rotates, all three SDKs need a release in

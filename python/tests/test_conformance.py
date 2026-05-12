@@ -18,21 +18,28 @@ from cryptography.hazmat.primitives.serialization import load_pem_public_key
 
 from attest import Envelope, verify
 
-CONFORMANCE_DIR = Path(__file__).resolve().parents[2] / "conformance" / "fixtures" / "v1"
+CONFORMANCE_ROOT = Path(__file__).resolve().parents[2] / "conformance" / "fixtures"
+CONFORMANCE_DIR = CONFORMANCE_ROOT / "v1"
+CONFORMANCE_DIR_DELEGATED = CONFORMANCE_ROOT / "v1.delegated"
 
 
-@pytest.mark.skipif(
-    not CONFORMANCE_DIR.exists(),
-    reason=f"conformance fixtures not present at {CONFORMANCE_DIR}",
+@pytest.mark.parametrize(
+    "fixture_dir",
+    [
+        pytest.param(CONFORMANCE_DIR, id="v1"),
+        pytest.param(CONFORMANCE_DIR_DELEGATED, id="v1.delegated"),
+    ],
 )
-def test_conformance_v1() -> None:
-    envelope_dict = json.loads((CONFORMANCE_DIR / "envelope.json").read_text())
-    bundle_jws = (CONFORMANCE_DIR / "bundle.jws").read_text().strip()
+def test_conformance_v1(fixture_dir: Path) -> None:
+    if not fixture_dir.exists():
+        pytest.skip(f"conformance fixtures not present at {fixture_dir}")
+    envelope_dict = json.loads((fixture_dir / "envelope.json").read_text())
+    bundle_jws = (fixture_dir / "bundle.jws").read_text().strip()
     release_root_pub = load_pem_public_key(
-        (CONFORMANCE_DIR / "release-root.pub.pem").read_bytes()
+        (fixture_dir / "release-root.pub.pem").read_bytes()
     )
-    live_tls_spki = (CONFORMANCE_DIR / "live_tls_spki.bin").read_bytes()
-    expected = json.loads((CONFORMANCE_DIR / "expected.json").read_text())
+    live_tls_spki = (fixture_dir / "live_tls_spki.bin").read_bytes()
+    expected = json.loads((fixture_dir / "expected.json").read_text())
 
     now = datetime.fromisoformat(expected["now"].replace("Z", "+00:00"))
 

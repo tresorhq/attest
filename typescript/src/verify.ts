@@ -7,7 +7,7 @@
  * here; the network code lives in `./fetch.ts`.
  */
 
-import { createHash, type KeyObject, X509Certificate } from "node:crypto";
+import { createHash, createPublicKey, type KeyObject, X509Certificate } from "node:crypto";
 
 import { verifyBundle } from "./bundle.js";
 import type { Envelope, WorkloadManifest } from "./envelope.js";
@@ -21,6 +21,7 @@ import {
   SPKIMismatchError,
   TCBBelowFloorError,
   VCEKChainInvalidError,
+  WorkloadManifestMalformedError,
 } from "./errors.js";
 import { verifyWorkloadManifest } from "./manifest.js";
 import {
@@ -106,11 +107,43 @@ export function verify(
   }
 
   // Step 5b (spec §6 step 7 / 7a / 7b): workload identity manifest.
+  // Verify the in-image manifest JWS under the delegated workload-
+  // manifest key (spec §10) when the bundle advertises one; otherwise
+  // fall back to the release-root key for back-compat with bundles
+  // signed before the two-tier model (pre-2026-05).
+  let manifestKey = releaseRootPubKey;
+  const dk = bundle.delegatedKeys?.workloadManifest;
+  if (dk !== undefined) {
+    if (dk.alg && dk.alg !== "EdDSA") {
+      throw new WorkloadManifestMalformedError(
+        `delegated workload_manifest alg=${JSON.stringify(dk.alg)} (only EdDSA supported)`,
+      );
+    }
+    let raw: Buffer;
+    try {
+      raw = Buffer.from(dk.rawPubkeyHex, "hex");
+    } catch (e) {
+      throw new WorkloadManifestMalformedError(
+        `delegated workload_manifest raw_pubkey_hex: ${(e as Error).message}`,
+      );
+    }
+    if (raw.length !== 32) {
+      throw new WorkloadManifestMalformedError(
+        `delegated workload_manifest raw_pubkey_hex wrong size: ${raw.length}`,
+      );
+    }
+    // Wrap raw Ed25519 pubkey in SPKI DER so node:crypto can ingest it.
+    const spki = Buffer.concat([
+      Buffer.from("302a300506032b6570032100", "hex"),
+      raw,
+    ]);
+    manifestKey = createPublicKey({ key: spki, format: "der", type: "spki" });
+  }
   const workloadManifest = verifyWorkloadManifest(
     envelope.workloadIdentityManifestJws,
     envelope.workloadIdentityTag,
     envelope.workload,
-    releaseRootPubKey,
+    manifestKey,
   );
 
   // Step 6: TCB floor.
