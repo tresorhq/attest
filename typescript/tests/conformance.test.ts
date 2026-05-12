@@ -27,6 +27,7 @@ const CONFORMANCE_ROOT = resolve(
 const FIXTURE_SETS: Array<{ id: string; dir: string }> = [
   { id: "v1", dir: join(CONFORMANCE_ROOT, "v1") },
   { id: "v1.delegated", dir: join(CONFORMANCE_ROOT, "v1.delegated") },
+  { id: "v1.sigtransform", dir: join(CONFORMANCE_ROOT, "v1.sigtransform") },
 ];
 
 describe("conformance v1", () => {

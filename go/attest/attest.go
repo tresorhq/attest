@@ -320,6 +320,95 @@ func computeExpectedReportData(spkiHex, tagHex string) ([]byte, error) {
 	return h.Sum(nil), nil
 }
 
+// jwsSigTransformSHA256 names the only sigtransform this verifier
+// understands. See decodeAndCheckJWSHeader and the spec note on
+// YubiKey PIV Ed25519 input-size constraints.
+const jwsSigTransformSHA256 = "sha256"
+
+// knownJWSCritParams whitelists protected-header parameter names this
+// verifier knows how to honour when listed in `crit` (RFC 7515
+// §4.1.11). Any name in `crit` not in this set MUST cause the JWS to
+// be rejected, per RFC 7515.
+var knownJWSCritParams = map[string]bool{
+	"tresor_sigtransform": true,
+}
+
+// jwsHeader holds the protected-header fields this verifier inspects.
+// Unknown fields are ignored unless they appear in Crit.
+type jwsHeader struct {
+	Alg               string   `json:"alg"`
+	Crit              []string `json:"crit,omitempty"`
+	TresorSigTransform string  `json:"tresor_sigtransform,omitempty"`
+}
+
+// jwsSigningInput parses + validates the protected header of a JWS
+// compact serialization and returns the bytes that the signer's key
+// actually signed.
+//
+// For standard EdDSA JWS the signed bytes are `headerB64 + "." +
+// payloadB64` directly. For YubiKey-signed bundles the protected
+// header carries `crit: ["tresor_sigtransform"]` and
+// `tresor_sigtransform: "sha256"`, in which case the signed bytes are
+// SHA-256 of the standard signing input (32 bytes) — necessary to fit
+// inside the YubiKey PIV Ed25519 input-size cap. See spec §8.
+//
+// `parseErr` and `algErr` let the bundle/manifest paths return their
+// own typed errors (ErrJWSParse vs ErrWorkloadManifestMalformed, etc.)
+// while sharing the parse logic.
+func jwsSigningInput(headerB64, payloadB64 string, parseErr, algErr error) ([]byte, error) {
+	headerJSON, err := base64.RawURLEncoding.DecodeString(headerB64)
+	if err != nil {
+		return nil, fmt.Errorf("%w: header base64: %v", parseErr, err)
+	}
+	var header jwsHeader
+	if err := json.Unmarshal(headerJSON, &header); err != nil {
+		return nil, fmt.Errorf("%w: header json: %v", parseErr, err)
+	}
+	if header.Alg != "EdDSA" {
+		return nil, fmt.Errorf("%w: alg=%q", algErr, header.Alg)
+	}
+	// RFC 7515 §4.1.11: every name in `crit` MUST be present as a key
+	// in the protected header AND MUST be understood by the verifier.
+	var headerKeys map[string]json.RawMessage
+	if len(header.Crit) > 0 {
+		if err := json.Unmarshal(headerJSON, &headerKeys); err != nil {
+			return nil, fmt.Errorf("%w: header json (crit): %v", parseErr, err)
+		}
+	}
+	for _, name := range header.Crit {
+		if !knownJWSCritParams[name] {
+			return nil, fmt.Errorf("%w: unknown JWS crit parameter %q", parseErr, name)
+		}
+		if _, ok := headerKeys[name]; !ok {
+			return nil, fmt.Errorf("%w: crit names %q but header has no such field", parseErr, name)
+		}
+	}
+
+	input := []byte(headerB64 + "." + payloadB64)
+	if header.TresorSigTransform == "" {
+		return input, nil
+	}
+	// If the producer set tresor_sigtransform, it MUST also list it in
+	// crit — otherwise a stripped-crit attacker could downgrade us.
+	critHasTransform := false
+	for _, name := range header.Crit {
+		if name == "tresor_sigtransform" {
+			critHasTransform = true
+			break
+		}
+	}
+	if !critHasTransform {
+		return nil, fmt.Errorf("%w: tresor_sigtransform set but not listed in crit", parseErr)
+	}
+	switch header.TresorSigTransform {
+	case jwsSigTransformSHA256:
+		digest := sha256.Sum256(input)
+		return digest[:], nil
+	default:
+		return nil, fmt.Errorf("%w: unsupported tresor_sigtransform %q", parseErr, header.TresorSigTransform)
+	}
+}
+
 // verifyBundleJWS verifies an EdDSA/Ed25519 JWS compact serialization and
 // returns the decoded payload.
 func verifyBundleJWS(jws string, pub ed25519.PublicKey) (*TrustBundle, error) {
@@ -329,25 +418,15 @@ func verifyBundleJWS(jws string, pub ed25519.PublicKey) (*TrustBundle, error) {
 	}
 	headerB64, payloadB64, sigB64 := parts[0], parts[1], parts[2]
 
-	headerJSON, err := base64.RawURLEncoding.DecodeString(headerB64)
+	signingInput, err := jwsSigningInput(headerB64, payloadB64, ErrJWSParse, ErrUnsupportedJWSAlgo)
 	if err != nil {
-		return nil, fmt.Errorf("%w: header base64: %v", ErrJWSParse, err)
-	}
-	var header struct {
-		Alg string `json:"alg"`
-	}
-	if err := json.Unmarshal(headerJSON, &header); err != nil {
-		return nil, fmt.Errorf("%w: header json: %v", ErrJWSParse, err)
-	}
-	if header.Alg != "EdDSA" {
-		return nil, fmt.Errorf("%w: alg=%q", ErrUnsupportedJWSAlgo, header.Alg)
+		return nil, err
 	}
 
 	sig, err := base64.RawURLEncoding.DecodeString(sigB64)
 	if err != nil {
 		return nil, fmt.Errorf("%w: sig base64: %v", ErrJWSParse, err)
 	}
-	signingInput := []byte(headerB64 + "." + payloadB64)
 
 	if len(pub) != ed25519.PublicKeySize {
 		return nil, fmt.Errorf("%w: release-root key wrong size: %d", ErrBundleSignature, len(pub))
@@ -381,25 +460,15 @@ func verifyWorkloadIdentityManifest(jws, tagHex, envelopeWorkload string, pub ed
 	}
 	headerB64, payloadB64, sigB64 := parts[0], parts[1], parts[2]
 
-	headerJSON, err := base64.RawURLEncoding.DecodeString(headerB64)
+	signingInput, err := jwsSigningInput(headerB64, payloadB64, ErrWorkloadManifestMalformed, ErrWorkloadManifestMalformed)
 	if err != nil {
-		return empty, fmt.Errorf("%w: header base64: %v", ErrWorkloadManifestMalformed, err)
-	}
-	var header struct {
-		Alg string `json:"alg"`
-	}
-	if err := json.Unmarshal(headerJSON, &header); err != nil {
-		return empty, fmt.Errorf("%w: header json: %v", ErrWorkloadManifestMalformed, err)
-	}
-	if header.Alg != "EdDSA" {
-		return empty, fmt.Errorf("%w: alg=%q", ErrWorkloadManifestMalformed, header.Alg)
+		return empty, err
 	}
 
 	sig, err := base64.RawURLEncoding.DecodeString(sigB64)
 	if err != nil {
 		return empty, fmt.Errorf("%w: sig base64: %v", ErrWorkloadManifestMalformed, err)
 	}
-	signingInput := []byte(headerB64 + "." + payloadB64)
 	if len(pub) != ed25519.PublicKeySize {
 		return empty, fmt.Errorf("%w: release-root key wrong size: %d", ErrWorkloadManifestSignatureInvalid, len(pub))
 	}

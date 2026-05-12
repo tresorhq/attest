@@ -54,9 +54,13 @@ func main() {
 	delegated := flag.Bool("delegated", false,
 		"emit a fixture set whose bundle includes delegated_keys.workload_manifest "+
 			"and whose in-image manifest is signed by that delegated key (spec §10).")
+	sigtransform := flag.String("sigtransform", "",
+		"if set to \"sha256\", emit a bundle JWS whose protected header carries "+
+			"`crit:[\"tresor_sigtransform\"]` and `tresor_sigtransform:\"sha256\"`. "+
+			"This mirrors what YubiKey-PIV-signed prod bundles look like (spec §8b).")
 	flag.Usage = func() {
 		fmt.Fprintf(flag.CommandLine.Output(),
-			"usage: gen-v1 [-delegated] <outdir>\n")
+			"usage: gen-v1 [-delegated] [-sigtransform sha256] <outdir>\n")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -166,7 +170,7 @@ func main() {
 			},
 		}
 	}
-	bundleJWS := signJWS(bundle, rootPriv)
+	bundleJWS := signJWSTransform(bundle, rootPriv, *sigtransform)
 
 	// 7. Envelope.
 	envelope := map[string]any{
@@ -303,14 +307,38 @@ func ed25519PubPEM(pub ed25519.PublicKey) []byte {
 
 // signJWS produces a compact-JWS with EdDSA, header `{"alg":"EdDSA","typ":"JWT"}`.
 func signJWS(payload any, priv ed25519.PrivateKey) string {
-	header := []byte(`{"alg":"EdDSA","typ":"JWT"}`)
+	return signJWSTransform(payload, priv, "")
+}
+
+// signJWSTransform is like signJWS but optionally adds the
+// `tresor_sigtransform` JWS protected-header extension. transform=""
+// is the standard JWS path; transform="sha256" causes the signed bytes
+// to be SHA-256 of the standard signing input (spec §8b, YubiKey PIV
+// input-cap workaround).
+func signJWSTransform(payload any, priv ed25519.PrivateKey, transform string) string {
+	var header []byte
+	switch transform {
+	case "":
+		header = []byte(`{"alg":"EdDSA","typ":"JWT"}`)
+	case "sha256":
+		header = []byte(`{"alg":"EdDSA","typ":"JWT","crit":["tresor_sigtransform"],"tresor_sigtransform":"sha256"}`)
+	default:
+		log.Fatalf("unsupported sigtransform: %q", transform)
+	}
 	hb := base64.RawURLEncoding.EncodeToString(header)
 	pb, err := json.Marshal(payload)
 	must("marshal payload", err)
 	pbEnc := base64.RawURLEncoding.EncodeToString(pb)
-	signingInput := hb + "." + pbEnc
-	sig := ed25519.Sign(priv, []byte(signingInput))
-	return signingInput + "." + base64.RawURLEncoding.EncodeToString(sig)
+	signingInput := []byte(hb + "." + pbEnc)
+	var toSign []byte
+	if transform == "sha256" {
+		d := sha256.Sum256(signingInput)
+		toSign = d[:]
+	} else {
+		toSign = signingInput
+	}
+	sig := ed25519.Sign(priv, toSign)
+	return string(signingInput) + "." + base64.RawURLEncoding.EncodeToString(sig)
 }
 
 // buildSNPBody constructs the 0x2A0-byte signed region of an SNP report.

@@ -209,6 +209,8 @@ export interface BuildBundleOptions {
   /** Reuse an existing release-root keypair instead of generating one. */
   releaseRootPriv?: KeyObject;
   releaseRootPub?: KeyObject;
+  /** If "sha256", emit a JWS that pre-hashes the signing input (spec §8b). */
+  sigTransform?: "sha256";
 }
 
 export function buildBundle(
@@ -246,7 +248,7 @@ export function buildBundle(
     amd_root_ca_pem: opts.amdRootCaPem ?? chain.rootPem,
     receipt_jwks: { keys: [] },
   };
-  const jws = signBundle(payload, privateKey);
+  const jws = signBundle(payload, privateKey, { sigTransform: opts.sigTransform });
   return {
     jws,
     payload,

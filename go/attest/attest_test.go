@@ -34,11 +34,35 @@ func makeSNPReport(reportData []byte, measurement []byte, tcb [4]uint8) []byte {
 // makeBundle returns a JWS-compact-serialized trust bundle signed by priv.
 func makeBundle(t *testing.T, priv ed25519.PrivateKey, b TrustBundle) string {
 	t.Helper()
-	header := `{"alg":"EdDSA","typ":"JWT"}`
+	return makeBundleWithTransform(t, priv, b, "")
+}
+
+// makeBundleWithTransform is like makeBundle but lets a test exercise
+// the `tresor_sigtransform: "sha256"` JWS extension (spec §8b).
+// transform="" means the standard (no extension) path.
+func makeBundleWithTransform(t *testing.T, priv ed25519.PrivateKey, b TrustBundle, transform string) string {
+	t.Helper()
+	var header string
+	switch transform {
+	case "":
+		header = `{"alg":"EdDSA","typ":"JWT"}`
+	case "sha256":
+		header = `{"alg":"EdDSA","typ":"JWT","crit":["tresor_sigtransform"],"tresor_sigtransform":"sha256"}`
+	default:
+		t.Fatalf("unsupported transform: %q", transform)
+	}
 	hb := base64.RawURLEncoding.EncodeToString([]byte(header))
 	payloadJSON, _ := json.Marshal(b)
 	pb := base64.RawURLEncoding.EncodeToString(payloadJSON)
-	sig := ed25519.Sign(priv, []byte(hb+"."+pb))
+	signingInput := []byte(hb + "." + pb)
+	var toSign []byte
+	if transform == "sha256" {
+		d := sha256.Sum256(signingInput)
+		toSign = d[:]
+	} else {
+		toSign = signingInput
+	}
+	sig := ed25519.Sign(priv, toSign)
 	return hb + "." + pb + "." + base64.RawURLEncoding.EncodeToString(sig)
 }
 
@@ -382,4 +406,106 @@ func TestVerify_WorkloadManifestMismatch(t *testing.T) {
 	if !errors.Is(err, ErrWorkloadManifestMismatch) {
 		t.Fatalf("err = %v, want ErrWorkloadManifestMismatch", err)
 	}
+}
+
+// ── tresor_sigtransform JWS extension (spec §8b) ──────────────────────
+
+// Bundle whose producer pre-hashed the signing input. This is what
+// YubiKey-PIV-signed prod bundles look like.
+func TestVerify_SigTransformSHA256_HappyPath(t *testing.T) {
+	in, _, priv := fixture(t)
+	// Re-sign the bundle payload with the sha256 transform.
+	bundle := decodeBundlePayload(t, in.BundleJWS)
+	in.BundleJWS = makeBundleWithTransform(t, priv, bundle, "sha256")
+	if _, err := Verify(in); err != nil {
+		t.Fatalf("Verify (sha256 transform): %v", err)
+	}
+}
+
+// Producer sets `tresor_sigtransform` but forgets `crit` → reject
+// (downgrade-protection: an attacker mustn't be able to strip crit
+// to make a non-Tresor verifier accept the unhashed signing input).
+func TestVerify_SigTransformWithoutCrit(t *testing.T) {
+	in, _, priv := fixture(t)
+	bundle := decodeBundlePayload(t, in.BundleJWS)
+	header := `{"alg":"EdDSA","typ":"JWT","tresor_sigtransform":"sha256"}`
+	in.BundleJWS = signRawJWS(t, priv, header, bundle, true /* prehash */)
+	_, err := Verify(in)
+	if !errors.Is(err, ErrJWSParse) {
+		t.Fatalf("err = %v, want ErrJWSParse", err)
+	}
+}
+
+// `crit` lists a name we don't understand → reject (RFC 7515 §4.1.11).
+func TestVerify_UnknownCritParam(t *testing.T) {
+	in, _, priv := fixture(t)
+	bundle := decodeBundlePayload(t, in.BundleJWS)
+	header := `{"alg":"EdDSA","typ":"JWT","crit":["x-unknown"],"x-unknown":1}`
+	in.BundleJWS = signRawJWS(t, priv, header, bundle, false)
+	_, err := Verify(in)
+	if !errors.Is(err, ErrJWSParse) {
+		t.Fatalf("err = %v, want ErrJWSParse", err)
+	}
+}
+
+// `crit` names a parameter that isn't present in the header → reject.
+func TestVerify_CritNamesMissingHeader(t *testing.T) {
+	in, _, priv := fixture(t)
+	bundle := decodeBundlePayload(t, in.BundleJWS)
+	header := `{"alg":"EdDSA","typ":"JWT","crit":["tresor_sigtransform"]}`
+	in.BundleJWS = signRawJWS(t, priv, header, bundle, false)
+	_, err := Verify(in)
+	if !errors.Is(err, ErrJWSParse) {
+		t.Fatalf("err = %v, want ErrJWSParse", err)
+	}
+}
+
+// Unknown transform value → reject.
+func TestVerify_UnknownSigTransformValue(t *testing.T) {
+	in, _, priv := fixture(t)
+	bundle := decodeBundlePayload(t, in.BundleJWS)
+	header := `{"alg":"EdDSA","typ":"JWT","crit":["tresor_sigtransform"],"tresor_sigtransform":"sha512"}`
+	in.BundleJWS = signRawJWS(t, priv, header, bundle, false)
+	_, err := Verify(in)
+	if !errors.Is(err, ErrJWSParse) {
+		t.Fatalf("err = %v, want ErrJWSParse", err)
+	}
+}
+
+// decodeBundlePayload extracts the TrustBundle payload from a compact JWS.
+func decodeBundlePayload(t *testing.T, jws string) TrustBundle {
+	t.Helper()
+	parts := strings.Split(jws, ".")
+	if len(parts) != 3 {
+		t.Fatalf("jws has %d parts", len(parts))
+	}
+	payloadJSON, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		t.Fatalf("decode payload: %v", err)
+	}
+	var b TrustBundle
+	if err := json.Unmarshal(payloadJSON, &b); err != nil {
+		t.Fatalf("unmarshal payload: %v", err)
+	}
+	return b
+}
+
+// signRawJWS signs `payload` with `headerJSON` as the protected header.
+// If `prehash` is true, the bytes signed are SHA-256 of the standard
+// signing input (mirrors the YubiKey path).
+func signRawJWS(t *testing.T, priv ed25519.PrivateKey, headerJSON string, payload TrustBundle, prehash bool) string {
+	t.Helper()
+	hb := base64.RawURLEncoding.EncodeToString([]byte(headerJSON))
+	pj, _ := json.Marshal(payload)
+	pb := base64.RawURLEncoding.EncodeToString(pj)
+	signingInput := []byte(hb + "." + pb)
+	var toSign []byte
+	if prehash {
+		d := sha256.Sum256(signingInput)
+		toSign = d[:]
+	} else {
+		toSign = signingInput
+	}
+	sig := ed25519.Sign(priv, toSign)
+	return hb + "." + pb + "." + base64.RawURLEncoding.EncodeToString(sig)
 }

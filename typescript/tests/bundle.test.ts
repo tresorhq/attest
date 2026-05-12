@@ -88,3 +88,102 @@ describe("verifyBundle", () => {
     expect(() => verifyBundle(jws, publicKey)).toThrow(SchemaMismatchError);
   });
 });
+
+// ── tresor_sigtransform JWS extension (spec §8b) ──────────────────────
+
+import { createHash } from "node:crypto";
+import { sign as cryptoSign, type KeyObject } from "node:crypto";
+
+function craftJws(
+  header: Record<string, unknown>,
+  payload: Record<string, unknown>,
+  privateKey: KeyObject,
+  prehash: boolean,
+): string {
+  const headerB64 = Buffer.from(JSON.stringify(header)).toString("base64url");
+  const payloadB64 = Buffer.from(
+    JSON.stringify(payload, Object.keys(payload).sort()),
+  ).toString("base64url");
+  const signingInput = Buffer.from(`${headerB64}.${payloadB64}`, "ascii");
+  const toSign = prehash
+    ? createHash("sha256").update(signingInput).digest()
+    : signingInput;
+  const sig = cryptoSign(null, toSign, privateKey).toString("base64url");
+  return `${headerB64}.${payloadB64}.${sig}`;
+}
+
+function goodPayload(rootPem: string): Record<string, unknown> {
+  return {
+    schema: "tresor.trust-bundle/v1",
+    version: 1,
+    workload: "router",
+    issued_at: "2026-01-01T00:00:00Z",
+    valid_until: "2099-01-01T00:00:00Z",
+    allowed_hw_measurements: [],
+    allowed_workload_identity_tags: [],
+    min_tcb: { boot_loader: 0, snp: 0, microcode: 0 },
+    amd_root_ca_pem: rootPem,
+  };
+}
+
+describe("verifyBundle: tresor_sigtransform", () => {
+  it("accepts sha256 sigtransform (happy path)", async () => {
+    const chain = await buildChain();
+    const b = buildBundle(chain, { sigTransform: "sha256" });
+    const bundle = verifyBundle(b.jws, b.releaseRootPubKey);
+    expect(bundle.version).toBe(1);
+  });
+
+  it("rejects sigtransform set without crit", async () => {
+    const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+    const chain = await buildChain();
+    const jws = craftJws(
+      { alg: "EdDSA", typ: "JWT", tresor_sigtransform: "sha256" },
+      goodPayload(chain.rootPem),
+      privateKey,
+      true,
+    );
+    expect(() => verifyBundle(jws, publicKey)).toThrow(BundleMalformedError);
+  });
+
+  it("rejects unknown crit param", async () => {
+    const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+    const chain = await buildChain();
+    const jws = craftJws(
+      { alg: "EdDSA", typ: "JWT", crit: ["x-unknown"], "x-unknown": 1 },
+      goodPayload(chain.rootPem),
+      privateKey,
+      false,
+    );
+    expect(() => verifyBundle(jws, publicKey)).toThrow(BundleMalformedError);
+  });
+
+  it("rejects crit naming missing header field", async () => {
+    const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+    const chain = await buildChain();
+    const jws = craftJws(
+      { alg: "EdDSA", typ: "JWT", crit: ["tresor_sigtransform"] },
+      goodPayload(chain.rootPem),
+      privateKey,
+      false,
+    );
+    expect(() => verifyBundle(jws, publicKey)).toThrow(BundleMalformedError);
+  });
+
+  it("rejects unknown sigtransform value", async () => {
+    const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+    const chain = await buildChain();
+    const jws = craftJws(
+      {
+        alg: "EdDSA",
+        typ: "JWT",
+        crit: ["tresor_sigtransform"],
+        tresor_sigtransform: "sha512",
+      },
+      goodPayload(chain.rootPem),
+      privateKey,
+      false,
+    );
+    expect(() => verifyBundle(jws, publicKey)).toThrow(BundleMalformedError);
+  });
+});

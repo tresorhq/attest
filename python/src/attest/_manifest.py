@@ -24,6 +24,7 @@ from ._errors import (
     WorkloadManifestSignatureInvalidError,
     WorkloadManifestTagMismatchError,
 )
+from ._jws import parse_jws_signing_input
 
 
 def verify_workload_manifest(
@@ -44,21 +45,15 @@ def verify_workload_manifest(
         )
     header_b64, payload_b64, sig_b64 = parts
 
-    try:
-        header = json.loads(_b64url_decode(header_b64))
-    except (ValueError, json.JSONDecodeError) as exc:
-        raise WorkloadManifestMalformedError(f"JWS header: {exc}") from exc
-    if not isinstance(header, dict) or header.get("alg") != "EdDSA":
-        raise WorkloadManifestMalformedError(
-            f"unsupported JWS alg: {header.get('alg') if isinstance(header, dict) else header!r}"
-        )
+    signing_input = parse_jws_signing_input(
+        header_b64, payload_b64, WorkloadManifestMalformedError
+    )
 
     try:
         signature = _b64url_decode(sig_b64)
     except ValueError as exc:
         raise WorkloadManifestMalformedError(f"JWS signature base64: {exc}") from exc
 
-    signing_input = f"{header_b64}.{payload_b64}".encode("ascii")
     try:
         release_root_pubkey.verify(signature, signing_input)
     except InvalidSignature as exc:

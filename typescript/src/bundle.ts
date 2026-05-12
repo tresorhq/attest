@@ -7,6 +7,7 @@
  */
 
 import {
+  createHash,
   type KeyObject,
   verify as cryptoVerify,
   sign as cryptoSign,
@@ -18,6 +19,7 @@ import {
   BundleMalformedError,
   BundleSignatureError,
 } from "./errors.js";
+import { parseJwsSigningInput } from "./jws.js";
 
 const SKEW_MS = 60_000;
 
@@ -39,25 +41,11 @@ export function verifyBundle(
   }
   const [headerB64, payloadB64, sigB64] = parts as [string, string, string];
 
-  let header: unknown;
-  try {
-    header = JSON.parse(b64urlDecodeToString(headerB64));
-  } catch (e) {
-    throw new BundleMalformedError(
-      `JWS header is not JSON: ${(e as Error).message}`,
-    );
-  }
-  if (
-    header === null ||
-    typeof header !== "object" ||
-    (header as Record<string, unknown>)["alg"] !== "EdDSA"
-  ) {
-    throw new BundleMalformedError(
-      `unsupported JWS alg: ${JSON.stringify((header as Record<string, unknown>)["alg"])}`,
-    );
-  }
-
-  const signingInput = Buffer.from(`${headerB64}.${payloadB64}`, "ascii");
+  const signingInput = parseJwsSigningInput(
+    headerB64,
+    payloadB64,
+    BundleMalformedError,
+  );
   const signature = b64urlDecode(sigB64);
 
   // Ed25519: cryptoVerify with `null` algo and an Ed25519 key.
@@ -90,17 +78,32 @@ export function verifyBundle(
   return bundle;
 }
 
-/** Test helper: produce a JWS compact serialisation of `payload`. */
+/**
+ * Test helper: produce a JWS compact serialisation of `payload`.
+ *
+ * If `opts.sigTransform === "sha256"`, the protected header carries
+ * the `tresor_sigtransform` extension (and `crit`) and the bytes
+ * actually signed are SHA-256 of the standard JWS signing input. This
+ * mirrors what the YubiKey-PIV signer in tresor-platform produces.
+ */
 export function signBundle(
   payload: Record<string, unknown>,
   privateKey: KeyObject,
+  opts: { sigTransform?: "sha256" } = {},
 ): string {
-  const headerB64 = b64urlEncode(
-    Buffer.from(JSON.stringify({ alg: "EdDSA", typ: "JWT" })),
-  );
+  const baseHeader: Record<string, unknown> = { alg: "EdDSA", typ: "JWT" };
+  if (opts.sigTransform === "sha256") {
+    baseHeader["crit"] = ["tresor_sigtransform"];
+    baseHeader["tresor_sigtransform"] = "sha256";
+  }
+  const headerB64 = b64urlEncode(Buffer.from(JSON.stringify(baseHeader)));
   const payloadB64 = b64urlEncode(Buffer.from(canonicalJson(payload)));
   const signingInput = Buffer.from(`${headerB64}.${payloadB64}`, "ascii");
-  const sig = cryptoSign(null, signingInput, privateKey);
+  const toSign =
+    opts.sigTransform === "sha256"
+      ? createHash("sha256").update(signingInput).digest()
+      : signingInput;
+  const sig = cryptoSign(null, toSign, privateKey);
   return `${headerB64}.${payloadB64}.${b64urlEncode(sig)}`;
 }
 

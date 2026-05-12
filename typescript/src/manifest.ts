@@ -21,6 +21,7 @@ import {
   WorkloadManifestSignatureInvalidError,
   WorkloadManifestTagMismatchError,
 } from "./errors.js";
+import { parseJwsSigningInput } from "./jws.js";
 
 export function verifyWorkloadManifest(
   jws: string,
@@ -36,25 +37,11 @@ export function verifyWorkloadManifest(
   }
   const [headerB64, payloadB64, sigB64] = parts as [string, string, string];
 
-  let header: unknown;
-  try {
-    header = JSON.parse(b64urlDecodeToString(headerB64));
-  } catch (e) {
-    throw new WorkloadManifestMalformedError(
-      `manifest JWS header is not JSON: ${(e as Error).message}`,
-    );
-  }
-  if (
-    header === null ||
-    typeof header !== "object" ||
-    (header as Record<string, unknown>)["alg"] !== "EdDSA"
-  ) {
-    throw new WorkloadManifestMalformedError(
-      `unsupported manifest JWS alg: ${JSON.stringify((header as Record<string, unknown>)["alg"])}`,
-    );
-  }
-
-  const signingInput = Buffer.from(`${headerB64}.${payloadB64}`, "ascii");
+  const signingInput = parseJwsSigningInput(
+    headerB64,
+    payloadB64,
+    WorkloadManifestMalformedError,
+  );
   const signature = b64urlDecode(sigB64);
   const ok = cryptoVerify(null, signingInput, releaseRootPubKey, signature);
   if (!ok) {

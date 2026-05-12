@@ -9,6 +9,7 @@ is one ``Ed25519PublicKey.verify`` call, and the structure is trivial.
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 from datetime import datetime, timezone
 from typing import Any
@@ -22,6 +23,7 @@ from ._errors import (
     BundleMalformedError,
     BundleSignatureError,
 )
+from ._jws import parse_jws_signing_input
 
 
 def _b64url_decode(s: str) -> bytes:
@@ -64,14 +66,9 @@ def verify_bundle(
         )
     header_b64, payload_b64, sig_b64 = parts
 
-    try:
-        header = json.loads(_b64url_decode(header_b64))
-    except json.JSONDecodeError as exc:
-        raise BundleMalformedError(f"JWS header is not JSON: {exc}") from exc
-    if not isinstance(header, dict) or header.get("alg") != "EdDSA":
-        raise BundleMalformedError(f"unsupported JWS alg: {header.get('alg')!r}")
-
-    signing_input = f"{header_b64}.{payload_b64}".encode("ascii")
+    signing_input = parse_jws_signing_input(
+        header_b64, payload_b64, BundleMalformedError
+    )
     signature = _b64url_decode(sig_b64)
 
     try:
@@ -105,13 +102,29 @@ def verify_bundle(
     return bundle
 
 
-def sign_bundle(payload: dict[str, Any], private_key: Any) -> str:
+def sign_bundle(
+    payload: dict[str, Any],
+    private_key: Any,
+    *,
+    sig_transform: str | None = None,
+) -> str:
     """Test helper: produce a JWS compact serialisation of ``payload``.
 
-    Used by the test suite to build synthetic bundles. ``private_key`` is
-    a ``cryptography`` Ed25519PrivateKey.
+    Used by the test suite to build synthetic bundles. ``private_key``
+    is a ``cryptography`` Ed25519PrivateKey.
+
+    If ``sig_transform == "sha256"``, the protected header carries the
+    ``tresor_sigtransform`` extension (and ``crit``) and the bytes
+    actually signed are SHA-256 of the standard JWS signing input.
+    This mirrors what the YubiKey-PIV signer in tresor-platform
+    produces for prod bundles.
     """
-    header = {"alg": "EdDSA", "typ": "JWT"}
+    header: dict[str, Any] = {"alg": "EdDSA", "typ": "JWT"}
+    if sig_transform == "sha256":
+        header["crit"] = ["tresor_sigtransform"]
+        header["tresor_sigtransform"] = "sha256"
+    elif sig_transform is not None:
+        raise ValueError(f"unsupported sig_transform: {sig_transform!r}")
     header_b64 = (
         base64.urlsafe_b64encode(json.dumps(header, separators=(",", ":")).encode("utf-8"))
         .rstrip(b"=")
@@ -125,7 +138,12 @@ def sign_bundle(payload: dict[str, Any], private_key: Any) -> str:
         .decode("ascii")
     )
     signing_input = f"{header_b64}.{payload_b64}".encode("ascii")
-    signature = private_key.sign(signing_input)
+    to_sign = (
+        hashlib.sha256(signing_input).digest()
+        if sig_transform == "sha256"
+        else signing_input
+    )
+    signature = private_key.sign(to_sign)
     sig_b64 = base64.urlsafe_b64encode(signature).rstrip(b"=").decode("ascii")
     return f"{header_b64}.{payload_b64}.{sig_b64}"
 

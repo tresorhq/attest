@@ -41,6 +41,7 @@ func TestConformance_V1(t *testing.T) {
 	}{
 		{name: "v1", dir: "v1"},
 		{name: "v1.delegated", dir: "v1.delegated"},
+		{name: "v1.sigtransform", dir: "v1.sigtransform"},
 	}
 	wd, err := os.Getwd()
 	if err != nil {

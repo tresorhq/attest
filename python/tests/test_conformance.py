@@ -21,6 +21,7 @@ from attest import Envelope, verify
 CONFORMANCE_ROOT = Path(__file__).resolve().parents[2] / "conformance" / "fixtures"
 CONFORMANCE_DIR = CONFORMANCE_ROOT / "v1"
 CONFORMANCE_DIR_DELEGATED = CONFORMANCE_ROOT / "v1.delegated"
+CONFORMANCE_DIR_SIGTRANSFORM = CONFORMANCE_ROOT / "v1.sigtransform"
 
 
 @pytest.mark.parametrize(
@@ -28,6 +29,7 @@ CONFORMANCE_DIR_DELEGATED = CONFORMANCE_ROOT / "v1.delegated"
     [
         pytest.param(CONFORMANCE_DIR, id="v1"),
         pytest.param(CONFORMANCE_DIR_DELEGATED, id="v1.delegated"),
+        pytest.param(CONFORMANCE_DIR_SIGTRANSFORM, id="v1.sigtransform"),
     ],
 )
 def test_conformance_v1(fixture_dir: Path) -> None:
