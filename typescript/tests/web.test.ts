@@ -177,9 +177,9 @@ describe("web/verifyBundle", () => {
       }),
       root.privateKey,
     );
-    await expect(
-      verifyBundle(jws, root.publicKeyImported),
-    ).rejects.toThrow(BundleExpiredError);
+    await expect(verifyBundle(jws, root.publicKeyImported)).rejects.toThrow(
+      BundleExpiredError,
+    );
   });
 
   it("rejects non-EdDSA alg", async () => {
@@ -187,9 +187,9 @@ describe("web/verifyBundle", () => {
     const headerB64 = strToB64Url(JSON.stringify({ alg: "HS256" }));
     const payloadB64 = strToB64Url(JSON.stringify(bundlePayload()));
     const jws = `${headerB64}.${payloadB64}.AAAA`;
-    await expect(
-      verifyBundle(jws, root.publicKeyImported),
-    ).rejects.toThrow(BundleMalformedError);
+    await expect(verifyBundle(jws, root.publicKeyImported)).rejects.toThrow(
+      BundleMalformedError,
+    );
   });
 
   it("verifies tresor_sigtransform=sha256 (YubiKey-PIV path)", async () => {
@@ -232,12 +232,16 @@ describe("web/verifyBundle", () => {
     const payloadB64 = strToB64Url(JSON.stringify(bundlePayload()));
     const signingInput = encoder.encode(`${headerB64}.${payloadB64}`);
     const sig = new Uint8Array(
-      await subtle.sign("Ed25519", root.privateKey, signingInput as BufferSource),
+      await subtle.sign(
+        "Ed25519",
+        root.privateKey,
+        signingInput as BufferSource,
+      ),
     );
     const jws = `${headerB64}.${payloadB64}.${bytesToB64Url(sig)}`;
-    await expect(
-      verifyBundle(jws, root.publicKeyImported),
-    ).rejects.toThrow(BundleMalformedError);
+    await expect(verifyBundle(jws, root.publicKeyImported)).rejects.toThrow(
+      BundleMalformedError,
+    );
   });
 
   it("rejects tresor_sigtransform without crit (downgrade-attack guard)", async () => {
@@ -257,9 +261,9 @@ describe("web/verifyBundle", () => {
       await subtle.sign("Ed25519", root.privateKey, digest as BufferSource),
     );
     const jws = `${headerB64}.${payloadB64}.${bytesToB64Url(sig)}`;
-    await expect(
-      verifyBundle(jws, root.publicKeyImported),
-    ).rejects.toThrow(BundleMalformedError);
+    await expect(verifyBundle(jws, root.publicKeyImported)).rejects.toThrow(
+      BundleMalformedError,
+    );
   });
 });
 

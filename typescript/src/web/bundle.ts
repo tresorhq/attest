@@ -12,10 +12,7 @@ import {
   BundleSignatureError,
 } from "../errors.js";
 
-import {
-  b64urlDecode,
-  b64urlDecodeString,
-} from "./b64url.js";
+import { b64urlDecode, b64urlDecodeString } from "./b64url.js";
 import { parseJwsSigningInput } from "./jws.js";
 
 const SKEW_MS = 60_000;
