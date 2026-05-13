@@ -191,6 +191,76 @@ describe("web/verifyBundle", () => {
       verifyBundle(jws, root.publicKeyImported),
     ).rejects.toThrow(BundleMalformedError);
   });
+
+  it("verifies tresor_sigtransform=sha256 (YubiKey-PIV path)", async () => {
+    // Mirrors what scripts/signTrustBundle.mjs in tresor-platform
+    // produces when --signer=yubikey-piv is used: the protected
+    // header carries `crit: ["tresor_sigtransform"]` +
+    // `tresor_sigtransform: "sha256"`, and the signed bytes are the
+    // SHA-256 digest of the standard JWS signing input (not the
+    // input itself), to fit under PIV's hardware input cap.
+    const root = await genReleaseRoot();
+    const header = {
+      alg: "EdDSA",
+      typ: "JWT",
+      crit: ["tresor_sigtransform"],
+      tresor_sigtransform: "sha256",
+    };
+    const headerB64 = strToB64Url(JSON.stringify(header));
+    const payloadB64 = strToB64Url(JSON.stringify(bundlePayload()));
+    const signingInput = encoder.encode(`${headerB64}.${payloadB64}`);
+    const digest = new Uint8Array(
+      await subtle.digest("SHA-256", signingInput as BufferSource),
+    );
+    const sig = new Uint8Array(
+      await subtle.sign("Ed25519", root.privateKey, digest as BufferSource),
+    );
+    const jws = `${headerB64}.${payloadB64}.${bytesToB64Url(sig)}`;
+    const bundle = await verifyBundle(jws, root.publicKeyImported);
+    expect(bundle.schema).toBe(TRUST_BUNDLE_SCHEMA_V1);
+  });
+
+  it("rejects unknown crit parameters", async () => {
+    const root = await genReleaseRoot();
+    const header = {
+      alg: "EdDSA",
+      typ: "JWT",
+      crit: ["unknown_extension"],
+      unknown_extension: "anything",
+    };
+    const headerB64 = strToB64Url(JSON.stringify(header));
+    const payloadB64 = strToB64Url(JSON.stringify(bundlePayload()));
+    const signingInput = encoder.encode(`${headerB64}.${payloadB64}`);
+    const sig = new Uint8Array(
+      await subtle.sign("Ed25519", root.privateKey, signingInput as BufferSource),
+    );
+    const jws = `${headerB64}.${payloadB64}.${bytesToB64Url(sig)}`;
+    await expect(
+      verifyBundle(jws, root.publicKeyImported),
+    ).rejects.toThrow(BundleMalformedError);
+  });
+
+  it("rejects tresor_sigtransform without crit (downgrade-attack guard)", async () => {
+    const root = await genReleaseRoot();
+    const header = {
+      alg: "EdDSA",
+      typ: "JWT",
+      tresor_sigtransform: "sha256",
+    };
+    const headerB64 = strToB64Url(JSON.stringify(header));
+    const payloadB64 = strToB64Url(JSON.stringify(bundlePayload()));
+    const signingInput = encoder.encode(`${headerB64}.${payloadB64}`);
+    const digest = new Uint8Array(
+      await subtle.digest("SHA-256", signingInput as BufferSource),
+    );
+    const sig = new Uint8Array(
+      await subtle.sign("Ed25519", root.privateKey, digest as BufferSource),
+    );
+    const jws = `${headerB64}.${payloadB64}.${bytesToB64Url(sig)}`;
+    await expect(
+      verifyBundle(jws, root.publicKeyImported),
+    ).rejects.toThrow(BundleMalformedError);
+  });
 });
 
 describe("web/verifyWorkloadManifest", () => {

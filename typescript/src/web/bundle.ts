@@ -13,10 +13,10 @@ import {
 } from "../errors.js";
 
 import {
-  asciiBytes,
   b64urlDecode,
   b64urlDecodeString,
 } from "./b64url.js";
+import { parseJwsSigningInput } from "./jws.js";
 
 const SKEW_MS = 60_000;
 
@@ -38,27 +38,11 @@ export async function verifyBundle(
   }
   const [headerB64, payloadB64, sigB64] = parts as [string, string, string];
 
-  let header: unknown;
-  try {
-    header = JSON.parse(b64urlDecodeString(headerB64));
-  } catch (e) {
-    throw new BundleMalformedError(
-      `JWS header is not JSON: ${(e as Error).message}`,
-    );
-  }
-  if (
-    header === null ||
-    typeof header !== "object" ||
-    (header as Record<string, unknown>)["alg"] !== "EdDSA"
-  ) {
-    throw new BundleMalformedError(
-      `unsupported JWS alg: ${JSON.stringify(
-        (header as Record<string, unknown> | null)?.["alg"],
-      )}`,
-    );
-  }
-
-  const signingInput = asciiBytes(`${headerB64}.${payloadB64}`);
+  const signingInput = await parseJwsSigningInput(
+    headerB64,
+    payloadB64,
+    BundleMalformedError,
+  );
   const signature = b64urlDecode(sigB64);
 
   let ok: boolean;
