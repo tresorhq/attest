@@ -11,10 +11,24 @@
 import { createHash, X509Certificate, type KeyObject } from "node:crypto";
 import { connect as tlsConnect, type PeerCertificate } from "node:tls";
 
-import { parseEnvelope, type Envelope } from "./envelope.js";
-import { BundleMalformedError, EnvelopeMalformedError } from "./errors.js";
+import { verifyAzVTPM } from "./azVtpm.js";
+import {
+  ENVELOPE_SCHEMA_V1,
+  ENVELOPE_SCHEMA_V1_AZ_VTPM,
+  parseEnvelope,
+  parseEnvelopeAzVTPM,
+  type Envelope,
+  type EnvelopeAzVTPM,
+} from "./envelope.js";
+import {
+  BundleMalformedError,
+  EnvelopeMalformedError,
+  SchemaMismatchError,
+} from "./errors.js";
 import { loadBundledReleaseRoot } from "./releaseRoot.js";
 import { verify, type VerifiedTuple, type VerifyOptions } from "./verify.js";
+
+type AttestationEnvelope = Envelope | EnvelopeAzVTPM;
 
 export interface AttestedFetchOptions {
   /** Override the bundled release-root pubkey (e.g. for tests). */
@@ -103,7 +117,7 @@ export function createAttestedFetch(
       if (!cached) {
         const envelope = await fetchEnvelope(url, fetchImpl);
         const bundleJws = await fetchBundle(envelope.trustBundleUrl, fetchImpl);
-        cached = verify(
+        cached = verifyFetchedEnvelope(
           envelope,
           bundleJws,
           releaseRoot,
@@ -129,7 +143,7 @@ function inputToUrl(input: string | URL | Request): URL {
 async function fetchEnvelope(
   reqUrl: URL,
   fetchImpl: typeof fetch,
-): Promise<Envelope> {
+): Promise<AttestationEnvelope> {
   const url = new URL("/attestation", `${reqUrl.protocol}//${reqUrl.host}`);
   const resp = await fetchImpl(url, { method: "GET" });
   if (!resp.ok) {
@@ -145,7 +159,60 @@ async function fetchEnvelope(
       `GET ${url.href} body is not JSON: ${(e as Error).message}`,
     );
   }
-  return parseEnvelope(body);
+  return parseFetchedEnvelope(body);
+}
+
+function parseFetchedEnvelope(body: unknown): AttestationEnvelope {
+  const schema =
+    typeof body === "object" && body !== null && !Array.isArray(body)
+      ? (body as { schema?: unknown }).schema
+      : undefined;
+
+  if (schema === ENVELOPE_SCHEMA_V1) {
+    return parseEnvelope(body);
+  }
+
+  if (schema === ENVELOPE_SCHEMA_V1_AZ_VTPM) {
+    return parseEnvelopeAzVTPM(body);
+  }
+
+  throw new SchemaMismatchError(
+    `unknown envelope schema ${JSON.stringify(schema)} ` +
+      `(supported: ${ENVELOPE_SCHEMA_V1}, ${ENVELOPE_SCHEMA_V1_AZ_VTPM})`,
+  );
+}
+
+function verifyFetchedEnvelope(
+  envelope: AttestationEnvelope,
+  bundleJws: string,
+  releaseRootPubKey: KeyObject,
+  liveTlsSpki: Uint8Array,
+  verifyOptions: VerifyOptions,
+): VerifiedTuple {
+  if (envelope.schema === ENVELOPE_SCHEMA_V1) {
+    return verify(
+      envelope as Envelope,
+      bundleJws,
+      releaseRootPubKey,
+      liveTlsSpki,
+      verifyOptions,
+    );
+  }
+
+  if (envelope.schema === ENVELOPE_SCHEMA_V1_AZ_VTPM) {
+    return verifyAzVTPM(
+      envelope as EnvelopeAzVTPM,
+      bundleJws,
+      releaseRootPubKey,
+      liveTlsSpki,
+      verifyOptions,
+    );
+  }
+
+  throw new SchemaMismatchError(
+    `unknown envelope schema ${JSON.stringify(envelope.schema)} ` +
+      `(supported: ${ENVELOPE_SCHEMA_V1}, ${ENVELOPE_SCHEMA_V1_AZ_VTPM})`,
+  );
 }
 
 async function fetchBundle(

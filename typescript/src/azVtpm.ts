@@ -31,6 +31,7 @@ import {
   TPMQuoteQualifyingDataMismatchError,
   TPMQuoteSignatureInvalidError,
   VCEKChainInvalidError,
+  WorkloadManifestMalformedError,
 } from "./errors.js";
 import { verifyWorkloadManifest } from "./manifest.js";
 import {
@@ -200,11 +201,39 @@ export function verifyAzVTPM(
       `REPORTED_TCB(boot_loader=${tcb.bootLoader}, snp=${tcb.snp}, microcode=${tcb.microcode}) below min_tcb`,
     );
   }
+  let manifestKey = releaseRootPubKey;
+  const dk = bundle.delegatedKeys?.workloadManifest;
+  if (dk !== undefined) {
+    if (dk.alg && dk.alg !== "EdDSA") {
+      throw new WorkloadManifestMalformedError(
+        `delegated workload_manifest alg=${JSON.stringify(dk.alg)} (only EdDSA supported)`,
+      );
+    }
+    let raw: Buffer;
+    try {
+      raw = Buffer.from(dk.rawPubkeyHex, "hex");
+    } catch (e) {
+      throw new WorkloadManifestMalformedError(
+        `delegated workload_manifest raw_pubkey_hex: ${(e as Error).message}`,
+      );
+    }
+    if (raw.length !== 32) {
+      throw new WorkloadManifestMalformedError(
+        `delegated workload_manifest raw_pubkey_hex wrong size: ${raw.length}`,
+      );
+    }
+    const spki = Buffer.concat([
+      Buffer.from("302a300506032b6570032100", "hex"),
+      raw,
+    ]);
+    manifestKey = createPublicKey({ key: spki, format: "der", type: "spki" });
+  }
+
   const workloadManifest = verifyWorkloadManifest(
     envelope.workloadIdentityManifestJws,
     envelope.workloadIdentityTag,
     envelope.workload,
-    releaseRootPubKey,
+    manifestKey,
   );
 
   if (!constantTimeEqual(liveTlsSpki, spkiBytes)) {
