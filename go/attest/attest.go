@@ -237,20 +237,9 @@ func Verify(in Inputs) (*VerifiedTuple, error) {
 	//        signed bytes).
 	//   7b — manifest.workload == envelope.workload (a router image
 	//        cannot present an orchestrator manifest).
-	manifestKey := in.ReleaseRootPubKey
-	if bundle.DelegatedKeys != nil && bundle.DelegatedKeys.WorkloadManifest != nil {
-		dk := bundle.DelegatedKeys.WorkloadManifest
-		if dk.Alg != "" && dk.Alg != "EdDSA" {
-			return nil, fmt.Errorf("%w: delegated workload_manifest alg=%q (only EdDSA supported)", ErrUnsupportedJWSAlgo, dk.Alg)
-		}
-		raw, err := hex.DecodeString(dk.RawPubkeyHex)
-		if err != nil {
-			return nil, fmt.Errorf("%w: delegated workload_manifest raw_pubkey_hex: %v", ErrWorkloadManifestMalformed, err)
-		}
-		if len(raw) != ed25519.PublicKeySize {
-			return nil, fmt.Errorf("%w: delegated workload_manifest raw_pubkey_hex wrong size: %d", ErrWorkloadManifestMalformed, len(raw))
-		}
-		manifestKey = ed25519.PublicKey(raw)
+	manifestKey, err := workloadManifestVerificationKey(bundle, in.ReleaseRootPubKey)
+	if err != nil {
+		return nil, err
 	}
 	manifest, err := verifyWorkloadIdentityManifest(
 		in.Envelope.WorkloadIdentityManifestJWS,
@@ -297,6 +286,25 @@ func Verify(in Inputs) (*VerifiedTuple, error) {
 		BundleValidUntil:    validUntil,
 		WorkloadManifest:    manifest,
 	}, nil
+}
+
+func workloadManifestVerificationKey(bundle *TrustBundle, releaseRoot ed25519.PublicKey) (ed25519.PublicKey, error) {
+	if bundle.DelegatedKeys == nil || bundle.DelegatedKeys.WorkloadManifest == nil {
+		return releaseRoot, nil
+	}
+
+	dk := bundle.DelegatedKeys.WorkloadManifest
+	if dk.Alg != "" && dk.Alg != "EdDSA" {
+		return nil, fmt.Errorf("%w: delegated workload_manifest alg=%q (only EdDSA supported)", ErrUnsupportedJWSAlgo, dk.Alg)
+	}
+	raw, err := hex.DecodeString(dk.RawPubkeyHex)
+	if err != nil {
+		return nil, fmt.Errorf("%w: delegated workload_manifest raw_pubkey_hex: %v", ErrWorkloadManifestMalformed, err)
+	}
+	if len(raw) != ed25519.PublicKeySize {
+		return nil, fmt.Errorf("%w: delegated workload_manifest raw_pubkey_hex wrong size: %d", ErrWorkloadManifestMalformed, len(raw))
+	}
+	return ed25519.PublicKey(raw), nil
 }
 
 func computeExpectedReportData(spkiHex, tagHex string) ([]byte, error) {

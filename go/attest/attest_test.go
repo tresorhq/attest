@@ -1,6 +1,7 @@
 package attest
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
@@ -298,6 +299,46 @@ func TestVerify_BadJWS(t *testing.T) {
 	if !errors.Is(err, ErrJWSParse) {
 		t.Fatalf("err = %v, want ErrJWSParse", err)
 	}
+}
+
+func TestWorkloadManifestVerificationKey(t *testing.T) {
+	t.Parallel()
+
+	releaseRootPub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatalf("GenerateKey(release root): %v", err)
+	}
+	delegatedPub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatalf("GenerateKey(delegated): %v", err)
+	}
+
+	t.Run("falls back to release root", func(t *testing.T) {
+		got, err := workloadManifestVerificationKey(&TrustBundle{}, releaseRootPub)
+		if err != nil {
+			t.Fatalf("workloadManifestVerificationKey(): %v", err)
+		}
+		if !bytes.Equal(got, releaseRootPub) {
+			t.Fatalf("verification key = %x, want release root %x", got, releaseRootPub)
+		}
+	})
+
+	t.Run("uses delegated workload key", func(t *testing.T) {
+		got, err := workloadManifestVerificationKey(&TrustBundle{
+			DelegatedKeys: &DelegatedKeys{
+				WorkloadManifest: &DelegatedKey{
+					Alg:          "EdDSA",
+					RawPubkeyHex: hex.EncodeToString(delegatedPub),
+				},
+			},
+		}, releaseRootPub)
+		if err != nil {
+			t.Fatalf("workloadManifestVerificationKey(): %v", err)
+		}
+		if !bytes.Equal(got, delegatedPub) {
+			t.Fatalf("verification key = %x, want delegated %x", got, delegatedPub)
+		}
+	})
 }
 
 func TestVerify_WorkloadManifestSignatureInvalid(t *testing.T) {

@@ -229,11 +229,15 @@ func VerifyAzVTPM(in InputsAzVTPM) (*VerifiedTuple, error) {
 			ErrTCBBelowFloor, tcb.BootLoader, tcb.SNP, tcb.Microcode,
 			bundle.MinTCB.BootLoader, bundle.MinTCB.SNP, bundle.MinTCB.Microcode)
 	}
+	manifestKey, err := workloadManifestVerificationKey(bundle, in.ReleaseRootPubKey)
+	if err != nil {
+		return nil, err
+	}
 	manifest, err := verifyWorkloadIdentityManifest(
 		in.Envelope.WorkloadIdentityManifestJWS,
 		in.Envelope.WorkloadIdentityTag,
 		in.Envelope.Workload,
-		in.ReleaseRootPubKey,
+		manifestKey,
 	)
 	if err != nil {
 		return nil, err
