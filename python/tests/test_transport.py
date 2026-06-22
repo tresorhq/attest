@@ -6,6 +6,7 @@ import pytest
 
 from attest import (
     BundleMalformedError,
+    EnvelopeAzVTPM,
     EnvelopeMalformedError,
     WorkloadManifest,
 )
@@ -17,6 +18,7 @@ from attest.transport import (
     _VerificationCache,
 )
 from tests.conftest import SPKI_HEX
+from tests.test_az_vtpm import AzFixture, build_az_fixture
 
 
 class _Helper(_BaseAttested):
@@ -34,9 +36,21 @@ def helper(bundle):  # type: ignore[no-untyped-def]
     return h
 
 
+@pytest.fixture
+def az(chain, manifest, bundle) -> AzFixture:  # type: ignore[no-untyped-def]
+    return build_az_fixture(chain, manifest, bundle)
+
+
 def test_parse_envelope_ok(helper, envelope_dict) -> None:  # type: ignore[no-untyped-def]
     body = json.dumps(envelope_dict).encode()
     env = helper._parse_envelope(body)
+    assert env.workload == "router"
+
+
+def test_parse_envelope_az_vtpm_ok(helper, az) -> None:  # type: ignore[no-untyped-def]
+    body = json.dumps(az.envelope_dict).encode()
+    env = helper._parse_envelope(body)
+    assert isinstance(env, EnvelopeAzVTPM)
     assert env.workload == "router"
 
 
@@ -78,6 +92,12 @@ def test_verify_pair_populates_cache(helper, envelope_dict, bundle) -> None:  # 
     key = _CacheKey(host="api.example.test", port=443, spki_hash=spki)
     helper._cache.put(key, tup)
     assert helper._cache.get(key) is tup
+
+
+def test_verify_pair_az_vtpm(helper, az) -> None:  # type: ignore[no-untyped-def]
+    env = helper._parse_envelope(json.dumps(az.envelope_dict).encode())
+    tup = helper._verify_pair(env, az.bundle.jws, az.spki_bytes)
+    assert tup.tls_spki_sha256 == SPKI_HEX
 
 
 def test_cache_evicts_expired_entries() -> None:

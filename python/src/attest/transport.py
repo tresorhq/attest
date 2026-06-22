@@ -30,17 +30,25 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from cryptography.x509 import load_der_x509_certificate
 
-from ._envelope import Envelope
+from ._az_vtpm import verify_az_vtpm
+from ._envelope import (
+    ENVELOPE_SCHEMA_V1,
+    ENVELOPE_SCHEMA_V1_AZ_VTPM,
+    Envelope,
+    EnvelopeAzVTPM,
+)
 from ._errors import (
     AttestationError,
     BundleMalformedError,
     EnvelopeMalformedError,
+    SchemaMismatchError,
     SPKIMismatchError,
 )
 from ._release_root import load_bundled_release_root
 from ._verify import VerifiedTuple, verify
 
 ATTESTATION_PATH = "/attestation"
+ParsedEnvelope = Envelope | EnvelopeAzVTPM
 
 
 @dataclass(frozen=True, slots=True)
@@ -133,7 +141,7 @@ class _BaseAttested:
         return httpx.Request("GET", url, headers={"Accept": "application/json"})
 
     @staticmethod
-    def _bundle_request(envelope: Envelope) -> httpx.Request:
+    def _bundle_request(envelope: ParsedEnvelope) -> httpx.Request:
         return httpx.Request(
             "GET",
             envelope.trust_bundle_url,
@@ -141,14 +149,23 @@ class _BaseAttested:
         )
 
     @staticmethod
-    def _parse_envelope(body: bytes) -> Envelope:
+    def _parse_envelope(body: bytes) -> ParsedEnvelope:
         try:
             raw = json.loads(body)
         except json.JSONDecodeError as exc:
             raise EnvelopeMalformedError(f"attestation response not JSON: {exc}") from exc
         if not isinstance(raw, Mapping):
             raise EnvelopeMalformedError("attestation response is not a JSON object")
-        return Envelope.from_dict(raw)
+
+        schema = raw.get("schema")
+        if schema == ENVELOPE_SCHEMA_V1:
+            return Envelope.from_dict(raw)
+        if schema == ENVELOPE_SCHEMA_V1_AZ_VTPM:
+            return EnvelopeAzVTPM.from_dict(raw)
+        raise SchemaMismatchError(
+            f"unknown envelope schema {schema!r} "
+            f"(supported: {ENVELOPE_SCHEMA_V1!r}, {ENVELOPE_SCHEMA_V1_AZ_VTPM!r})"
+        )
 
     @staticmethod
     def _parse_bundle(body: bytes) -> str:
@@ -170,10 +187,18 @@ class _BaseAttested:
 
     def _verify_pair(
         self,
-        envelope: Envelope,
+        envelope: ParsedEnvelope,
         bundle_jws: str,
         live_spki_hash: bytes,
     ) -> VerifiedTuple:
+        if isinstance(envelope, EnvelopeAzVTPM):
+            return verify_az_vtpm(
+                envelope=envelope,
+                bundle_jws=bundle_jws,
+                release_root_pubkey=self._release_root,
+                live_tls_spki=live_spki_hash,
+            )
+
         return verify(
             envelope=envelope,
             bundle_jws=bundle_jws,

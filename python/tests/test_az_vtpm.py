@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 
 import pytest
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ec, padding, rsa
+from cryptography.hazmat.primitives.asymmetric import ec, ed25519, padding, rsa
 from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 
 from attest import (
@@ -30,6 +30,7 @@ from attest import (
     verify_az_vtpm,
     verify_envelope_json,
 )
+from attest._bundle import sign_bundle
 from attest._az_vtpm import (
     extract_ak_from_runtime_data,
     parse_tpms_attest,
@@ -231,6 +232,48 @@ def test_verify_envelope_json_dispatcher(az: AzFixture) -> None:
         az.spki_bytes,
     )
     assert out.measurement == MEASUREMENT_HEX
+
+
+def test_verify_az_vtpm_accepts_delegated_manifest_key(
+    chain: SyntheticChain,
+    release_root_priv: ed25519.Ed25519PrivateKey,
+) -> None:
+    delegate_priv = ed25519.Ed25519PrivateKey.generate()
+    manifest = build_manifest(delegate_priv)
+    base_bundle = build_bundle(
+        chain,
+        tag_hex=manifest.tag_hex,
+        release_root_priv=release_root_priv,
+    )
+    delegate_pubkey = delegate_priv.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
+    payload = dict(base_bundle.payload)
+    payload["delegated_keys"] = {
+        "workload_manifest": {
+            "kid": "wm-1",
+            "alg": "EdDSA",
+            "raw_pubkey_hex": delegate_pubkey.hex(),
+        }
+    }
+    bundle = SyntheticBundle(
+        jws=sign_bundle(payload, release_root_priv),
+        payload=payload,
+        release_root_pubkey=base_bundle.release_root_pubkey,
+        release_root_privkey=base_bundle.release_root_privkey,
+    )
+    az = build_az_fixture(chain, manifest, bundle)
+    env = EnvelopeAzVTPM.from_dict(az.envelope_dict)
+
+    out = verify_az_vtpm(
+        env,
+        bundle.jws,
+        bundle.release_root_pubkey,
+        az.spki_bytes,
+    )
+
+    assert out.workload_manifest.version == manifest.payload["version"]
 
 
 # ── Unit tests for parsers ─────────────────────────────────────────────

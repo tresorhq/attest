@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import warnings
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+from cryptography.utils import CryptographyDeprecationWarning
 from cryptography.x509 import Certificate, load_pem_x509_certificates
 
 from ._bundle import verify_bundle
@@ -29,8 +30,10 @@ from ._errors import (
     TCBBelowFloorError,
     VCEKChainInvalidError,
 )
-from ._manifest import verify_workload_manifest
+from ._manifest import resolve_manifest_pubkey, verify_workload_manifest
 from ._snp import measurement, report_data, reported_tcb, verify_report_signature
+
+_AMD_SERIAL_WARNING = "Parsed a serial number which wasn't positive"
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,33 +132,7 @@ def verify(
     # manifest key (spec §10) when the bundle advertises one; otherwise
     # fall back to the release-root key for back-compat with bundles
     # signed before the two-tier model (pre-2026-05).
-    manifest_key: Ed25519PublicKey = release_root_pubkey
-    if (
-        bundle.delegated_keys is not None
-        and bundle.delegated_keys.workload_manifest is not None
-    ):
-        dk = bundle.delegated_keys.workload_manifest
-        if dk.alg and dk.alg != "EdDSA":
-            from ._errors import WorkloadManifestMalformedError
-
-            raise WorkloadManifestMalformedError(
-                f"delegated workload_manifest alg={dk.alg!r} (only EdDSA supported)"
-            )
-        try:
-            raw = bytes.fromhex(dk.raw_pubkey_hex)
-        except ValueError as exc:
-            from ._errors import WorkloadManifestMalformedError
-
-            raise WorkloadManifestMalformedError(
-                f"delegated workload_manifest raw_pubkey_hex: {exc}"
-            ) from exc
-        if len(raw) != 32:
-            from ._errors import WorkloadManifestMalformedError
-
-            raise WorkloadManifestMalformedError(
-                f"delegated workload_manifest raw_pubkey_hex wrong size: {len(raw)}"
-            )
-        manifest_key = Ed25519PublicKey.from_public_bytes(raw)
+    manifest_key = resolve_manifest_pubkey(bundle, release_root_pubkey)
     workload_manifest = verify_workload_manifest(
         envelope.workload_identity_manifest_jws,
         envelope.workload_identity_tag,
@@ -205,7 +182,13 @@ def verify(
 
 def _load_chain(pem: str, field_name: str) -> list[Certificate]:
     try:
-        return list(load_pem_x509_certificates(pem.encode("utf-8")))
+        with warnings.catch_warnings():
+            warnings.filterwarnings(
+                "ignore",
+                message=_AMD_SERIAL_WARNING,
+                category=CryptographyDeprecationWarning,
+            )
+            return list(load_pem_x509_certificates(pem.encode("utf-8")))
     except ValueError as exc:
         raise VCEKChainInvalidError(f"{field_name} not parseable: {exc}") from exc
 

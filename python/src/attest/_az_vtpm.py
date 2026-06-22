@@ -39,7 +39,7 @@ from ._errors import (
     TPMQuoteSignatureInvalidError,
     VCEKChainInvalidError,
 )
-from ._manifest import verify_workload_manifest
+from ._manifest import resolve_manifest_pubkey, verify_workload_manifest
 from ._snp import measurement, report_data, reported_tcb, verify_report_signature
 from ._verify import VerifiedTuple, _load_chain, _pick_leaf, _verify_chain
 
@@ -183,11 +183,12 @@ def verify_az_vtpm(
             f"REPORTED_TCB(boot_loader={tcb.boot_loader}, snp={tcb.snp}, "
             f"microcode={tcb.microcode}) below min_tcb"
         )
+    manifest_key = resolve_manifest_pubkey(bundle, release_root_pubkey)
     workload_manifest = verify_workload_manifest(
         envelope.workload_identity_manifest_jws,
         envelope.workload_identity_tag,
         envelope.workload,
-        release_root_pubkey,
+        manifest_key,
     )
     # NOTE: we cross-check that `rd` (the SNP REPORT_DATA) is also bound to
     # the workload through `runtime_data`; the spec does *not* require
