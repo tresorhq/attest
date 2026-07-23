@@ -23,7 +23,7 @@ import threading
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Protocol, cast
 
 import httpx
 from cryptography.hazmat.primitives import serialization
@@ -49,6 +49,10 @@ from ._verify import VerifiedTuple, verify
 
 ATTESTATION_PATH = "/attestation"
 ParsedEnvelope = Envelope | EnvelopeAzVTPM
+
+
+class _SupportsPeerCert(Protocol):
+    def getpeercert(self, binary_form: bool = False) -> bytes | None: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,11 +120,11 @@ class _BaseAttested:
         if ssl_obj is not None:
             inner = getattr(ssl_obj, "get_extra_info", None)
             if callable(inner):
-                cert_der = inner("ssl_object")
-                if cert_der is not None:
+                ssl_object = inner("ssl_object")
+                if ssl_object is not None:
                     # ssl_object exposes the peercert in DER form via getpeercert(True)
                     try:
-                        cert_der = cert_der.getpeercert(True)
+                        cert_der = cast(_SupportsPeerCert, ssl_object).getpeercert(True)
                     except Exception:  # pragma: no cover - defensive
                         cert_der = None
         if cert_der is None:

@@ -16,7 +16,12 @@ import json
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from ._envelope import TRUST_BUNDLE_SCHEMA_V1, TrustBundle, WORKLOAD_MANIFEST_SCHEMA_V1, WorkloadManifest
+from ._envelope import (
+    TRUST_BUNDLE_SCHEMA_V1,
+    WORKLOAD_MANIFEST_SCHEMA_V1,
+    TrustBundle,
+    WorkloadManifest,
+)
 from ._errors import (
     SchemaMismatchError,
     WorkloadManifestMalformedError,

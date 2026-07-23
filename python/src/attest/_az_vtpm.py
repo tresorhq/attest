@@ -379,19 +379,19 @@ class _BERead:
 
     def u16(self) -> int:
         self._need(2, "u16")
-        v = struct.unpack_from(">H", self.buf, self.pos)[0]
+        v = int(struct.unpack_from(">H", self.buf, self.pos)[0])
         self.pos += 2
         return v
 
     def u32(self) -> int:
         self._need(4, "u32")
-        v = struct.unpack_from(">I", self.buf, self.pos)[0]
+        v = int(struct.unpack_from(">I", self.buf, self.pos)[0])
         self.pos += 4
         return v
 
     def u64(self) -> int:
         self._need(8, "u64")
-        v = struct.unpack_from(">Q", self.buf, self.pos)[0]
+        v = int(struct.unpack_from(">Q", self.buf, self.pos)[0])
         self.pos += 8
         return v
 

@@ -30,12 +30,12 @@ from attest import (
     verify_az_vtpm,
     verify_envelope_json,
 )
-from attest._bundle import sign_bundle
 from attest._az_vtpm import (
     extract_ak_from_runtime_data,
     parse_tpms_attest,
     split_hcl_report,
 )
+from attest._bundle import sign_bundle
 from attest._snp import encode_report_signature
 from tests.conftest import (
     MEASUREMENT_HEX,

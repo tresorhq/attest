@@ -18,6 +18,12 @@ and no application data is exchanged.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from datetime import datetime
+from typing import Any
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
 from ._az_vtpm import verify_az_vtpm
 from ._envelope import (
     ENVELOPE_SCHEMA_V1,
@@ -65,12 +71,12 @@ from .transport import AsyncAttestedTransport, AttestedTransport
 
 
 def verify_envelope_json(
-    envelope: dict,
+    envelope: Mapping[str, Any],
     bundle_jws: str,
-    release_root_pubkey,
+    release_root_pubkey: Ed25519PublicKey,
     live_tls_spki: bytes,
     *,
-    now=None,
+    now: datetime | None = None,
     skip_chain_verify: bool = False,
 ) -> VerifiedTuple:
     """Schema-aware dispatcher.
@@ -87,9 +93,9 @@ def verify_envelope_json(
     """
     schema = envelope.get("schema")
     if schema == ENVELOPE_SCHEMA_V1:
-        env = Envelope.from_dict(envelope)
+        v1_envelope = Envelope.from_dict(envelope)
         return verify(
-            env,
+            v1_envelope,
             bundle_jws,
             release_root_pubkey,
             live_tls_spki,
@@ -97,9 +103,9 @@ def verify_envelope_json(
             skip_chain_verify=skip_chain_verify,
         )
     if schema == ENVELOPE_SCHEMA_V1_AZ_VTPM:
-        env = EnvelopeAzVTPM.from_dict(envelope)
+        az_vtpm_envelope = EnvelopeAzVTPM.from_dict(envelope)
         return verify_az_vtpm(
-            env,
+            az_vtpm_envelope,
             bundle_jws,
             release_root_pubkey,
             live_tls_spki,
