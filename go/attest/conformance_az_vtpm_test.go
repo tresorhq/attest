@@ -3,7 +3,7 @@ package attest_test
 // Cross-SDK conformance test for the `tresor.attestation/v1.az-snp-vtpm`
 // schema. Loads the byte-identical fixtures committed at repo-root
 // /conformance/fixtures/v1.az-snp-vtpm and verifies them with the Go SDK.
-// SKIPS cleanly if the fixture has not yet been captured.
+// SKIPS cleanly if the fixture is absent.
 
 import (
 	"encoding/json"
@@ -25,7 +25,7 @@ func conformanceDirAzVTPM(t *testing.T) string {
 	// Skip if the directory is missing OR contains only the README placeholder.
 	for _, f := range []string{"envelope.json", "bundle.jws", "release-root.pub.pem", "live_tls_spki.bin", "expected.json"} {
 		if _, err := os.Stat(filepath.Join(candidate, f)); err != nil {
-			t.Skipf("v1.az-snp-vtpm conformance fixture not captured yet (%s missing): see %s/README.md", f, candidate)
+			t.Skipf("v1.az-snp-vtpm conformance fixture missing (%s): see %s/README.md", f, candidate)
 		}
 	}
 	return candidate

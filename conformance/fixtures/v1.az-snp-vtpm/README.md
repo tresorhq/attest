@@ -1,18 +1,21 @@
 # v1.az-snp-vtpm conformance fixture
 
-> **Status:** placeholder. The fixture artifacts in this directory are
-> populated by capturing a single envelope from a live Azure SEV-SNP CVM
-> running the production workload (e.g. `chat.fleet.tresor.co`).
+This directory holds a committed synthetic fixture for the
+`tresor.attestation/v1.az-snp-vtpm` schema.
 
-The Go / Python / TypeScript SDKs all carry an `az_vtpm_conformance`
-test that loads this fixture if present and **skips** if not. So missing
-artifacts here do not break CI; capturing them later turns the test on.
+The Go, Python, and TypeScript SDKs all carry an
+`az_vtpm_conformance` test that loads this fixture if present and
+**skips** if not.
 
-## Files (capture procedure)
+The artifact set mirrors the Azure HCL report plus TPM quote shape, but
+uses generated keys, synthetic certificates, deterministic SPKI bytes,
+and generic URLs. No live fleet or product-specific metadata should be
+embedded here.
+
+## Files
 
 This directory is the cross-language equivalent of `../v1/`, but for the
-`tresor.attestation/v1.az-snp-vtpm` schema. Once captured, it must
-contain:
+`tresor.attestation/v1.az-snp-vtpm` schema. It contains:
 
 | File                   | Contents                                                                  |
 | ---------------------- | ------------------------------------------------------------------------- |
@@ -37,14 +40,12 @@ contain:
 }
 ```
 
-## Capture script
+## Regeneration
 
-A capture helper lives at `conformance/cmd/capture-az-vtpm/` (TBD —
-populate when ready). Until then, the fields can be obtained from a
-running deployment with `tresor-verify`:
+The fixture is intentionally synthetic. If it needs to be regenerated,
+follow the same conventions used by the per-SDK Azure vTPM test builders:
 
-```bash
-TRESOR_HOST=https://chat.fleet.tresor.co \
-  go run github.com/tresorhq/zero/cmd/tresor-verify@latest \
-  --capture-fixture ./conformance/fixtures/v1.az-snp-vtpm
-```
+- generic workload and bundle URL values
+- deterministic SPKI bytes
+- synthetic AMD-style certificate chain and TPM quote
+- no product hostnames, fleet labels, or deployment provenance

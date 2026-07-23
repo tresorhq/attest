@@ -20,7 +20,7 @@ conformance/
     v1.delegated/               # same shape; bundle delegates manifest signing
       ...                       # bundle has delegated_keys.workload_manifest;
       workload-manifest.pub.pem # the delegated key (informational)
-    v1.az-snp-vtpm/             # captured Azure HCL vTPM envelope (Phase 4)
+    v1.az-snp-vtpm/             # synthetic Azure HCL vTPM envelope
       ...                       # may be absent in dev branches; tests skip
   cmd/
     gen-v1/                     # Go fixture generator for the v1 profile

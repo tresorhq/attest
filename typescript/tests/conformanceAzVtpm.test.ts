@@ -3,8 +3,7 @@
  *
  * Loads the byte-identical fixtures committed at
  * `<repo-root>/conformance/fixtures/v1.az-snp-vtpm` and verifies them
- * with the TypeScript SDK. SKIPS cleanly if the fixture has not yet
- * been captured from a live Azure CVM deployment.
+ * with the TypeScript SDK. SKIPS cleanly if the fixture is absent.
  */
 
 import { existsSync, readFileSync } from "node:fs";

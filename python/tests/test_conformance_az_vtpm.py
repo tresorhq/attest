@@ -2,8 +2,7 @@
 
 Loads the byte-identical fixtures committed at
 ``<repo-root>/conformance/fixtures/v1.az-snp-vtpm`` and verifies them
-with the Python SDK. SKIPS cleanly if the fixture has not yet been
-captured from a live Azure CVM deployment.
+with the Python SDK. SKIPS cleanly if the fixture is absent.
 """
 
 from __future__ import annotations
@@ -37,7 +36,7 @@ def _have_fixture() -> bool:
 @pytest.mark.skipif(
     not _have_fixture(),
     reason=(
-        f"v1.az-snp-vtpm conformance fixture not captured yet; "
+        f"v1.az-snp-vtpm conformance fixture missing; "
         f"see {CONFORMANCE_DIR}/README.md"
     ),
 )
