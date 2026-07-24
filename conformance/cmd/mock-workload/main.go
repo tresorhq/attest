@@ -54,6 +54,11 @@ const (
 		"abababababababababababababababab"
 	workload        = "router"
 	manifestVersion = "v1.42.3"
+	readHeaderTimeout = 5 * time.Second
+	readTimeout       = 10 * time.Second
+	writeTimeout      = 30 * time.Second
+	idleTimeout       = 2 * time.Minute
+	maxHeaderBytes    = 1 << 20
 )
 
 func main() {
@@ -169,9 +174,14 @@ func main() {
 	})
 
 	srv := &http.Server{
-		Addr:      *addr,
-		Handler:   mux,
-		TLSConfig: &tls.Config{Certificates: []tls.Certificate{tlsCert}, MinVersion: tls.VersionTLS12},
+		Addr:              *addr,
+		Handler:           mux,
+		ReadHeaderTimeout: readHeaderTimeout,
+		ReadTimeout:       readTimeout,
+		WriteTimeout:      writeTimeout,
+		IdleTimeout:       idleTimeout,
+		MaxHeaderBytes:    maxHeaderBytes,
+		TLSConfig:         &tls.Config{Certificates: []tls.Certificate{tlsCert}, MinVersion: tls.VersionTLS12},
 	}
 	log.Printf("mock workload listening on https://%s", *addr)
 	log.Printf("  release-root pubkey: %s", filepath.Join(dir, "release-root.pub.pem"))
