@@ -232,6 +232,36 @@ async function buildAzScenario(): Promise<AzScenario> {
 // ── Happy path ──────────────────────────────────────────────────────
 
 describe("verifyAzVTPM (v1.az-snp-vtpm)", () => {
+  it("retains legacy 32-byte extraData and rejects run64 in both Node APIs", async () => {
+    const sc = await buildAzScenario();
+    const env = parseEnvelopeAzVTPM(sc.envelopeDict);
+    const legacyQuote = parseTPMSAttest(Buffer.from(env.tpmQuote.messageB64, "base64"));
+    expect(legacyQuote.extraData).toHaveLength(32);
+    const verified = verifyAzVTPM(env, sc.bundleJws, sc.releaseRootPub, sc.spki);
+    expect(verified).not.toBeInstanceOf(Promise);
+    expect(verifyEnvelopeJson(sc.envelopeDict, sc.bundleJws, sc.releaseRootPub, sc.spki))
+      .toEqual(verified);
+    const message = buildTpmsAttest(
+      Buffer.concat([legacyQuote.extraData, Buffer.alloc(32, 0x7a)]),
+      legacyQuote.pcrDigest,
+    );
+    const signer = createSign("RSA-SHA256");
+    signer.update(message);
+    const signature = signer.sign(sc.ak.privateKey);
+    const run64 = {
+      ...sc.envelopeDict,
+      tpm_quote: {
+        message_b64: message.toString("base64"),
+        signature_b64: signature.toString("base64"),
+        pcrs_sha256_hex: env.tpmQuote.pcrsSha256Hex,
+      },
+    };
+    expect(() => verifyAzVTPM(parseEnvelopeAzVTPM(run64), sc.bundleJws, sc.releaseRootPub, sc.spki))
+      .toThrow(TPMQuoteQualifyingDataMismatchError);
+    expect(() => verifyEnvelopeJson(run64, sc.bundleJws, sc.releaseRootPub, sc.spki))
+      .toThrow(TPMQuoteQualifyingDataMismatchError);
+  });
+
   it("happy path", async () => {
     const sc = await buildAzScenario();
     const env = parseEnvelopeAzVTPM(sc.envelopeDict);

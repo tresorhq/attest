@@ -110,3 +110,7 @@ export class TPMQuotePCRDigestMismatchError extends AttestationError {
 export class TPMQuoteSignatureInvalidError extends AttestationError {
   override name = "TPMQuoteSignatureInvalidError";
 }
+
+export class TPMQuotePCRPolicyMismatchError extends AttestationError {
+  override name = "TPMQuotePCRPolicyMismatchError";
+}
