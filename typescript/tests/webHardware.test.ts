@@ -275,6 +275,64 @@ describe("browser challenged hardware verifier", () => {
     });
   }
 
+  it("az-snp-vtpm: accepts a quote that commits to SHA-256 of the 64-byte challenge", async () => {
+    const s = await scenario("az-snp-vtpm");
+    if (!("ak" in s)) throw new Error("expected the az-snp-vtpm scenario");
+    const pcrs = [0, 1, 2].map((i) => new Uint8Array(32).fill(i));
+    const message = quote(await hash(s.expected), await hash(Buffer.concat(pcrs)));
+    const signature = new Uint8Array(
+      await crypto.subtle.sign("RSASSA-PKCS1-v1_5", s.ak.privateKey, message),
+    );
+    const evidence = {
+      ...s.evidence,
+      tpm_quote: {
+        ...(s.evidence as { tpm_quote: Record<string, unknown> }).tpm_quote,
+        message_b64: b64(message),
+        signature_b64: b64(signature),
+      },
+    };
+    const got = await verifyHardwareEvidence(
+      evidence,
+      s.release.bundle.jws,
+      s.root,
+      s.expected,
+      { ...options, expectedTlsSpkiSha256: SPKI_HEX },
+    );
+    expect(got).toMatchObject({
+      profile: "az-snp-vtpm",
+      tlsSpkiSha256: SPKI_HEX,
+      reportData: s.expected,
+    });
+  });
+
+  it("az-snp-vtpm: rejects a 32-byte extraData that is not the challenge hash", async () => {
+    const s = await scenario("az-snp-vtpm");
+    if (!("ak" in s)) throw new Error("expected the az-snp-vtpm scenario");
+    const pcrs = [0, 1, 2].map((i) => new Uint8Array(32).fill(i));
+    const unrelated = new Uint8Array(64).fill(9);
+    const message = quote(await hash(unrelated), await hash(Buffer.concat(pcrs)));
+    const signature = new Uint8Array(
+      await crypto.subtle.sign("RSASSA-PKCS1-v1_5", s.ak.privateKey, message),
+    );
+    const evidence = {
+      ...s.evidence,
+      tpm_quote: {
+        ...(s.evidence as { tpm_quote: Record<string, unknown> }).tpm_quote,
+        message_b64: b64(message),
+        signature_b64: b64(signature),
+      },
+    };
+    await expect(
+      verifyHardwareEvidence(
+        evidence,
+        s.release.bundle.jws,
+        s.root,
+        s.expected,
+        options,
+      ),
+    ).rejects.toBeInstanceOf(TPMQuoteQualifyingDataMismatchError);
+  });
+
   it("never treats report_data_hex as signature proof", async () => {
     const s = await scenario();
     s.snp[0x50] ^= 1;

@@ -167,9 +167,19 @@ export async function verifyQuote(
       "PCR values do not match the signed selection",
     );
   }
-  if (!equalBytes(extraData, expected)) {
+  // The challenge is 64 bytes, but TPM2B_DATA is capped by the implementation's
+  // MAX_DIGEST_BUFFER, which is below 64 on some vTPMs (Azure's rejects 64 with
+  // TPM_RC_SIZE while accepting 48). A quote may therefore commit to the
+  // challenge's SHA-256 instead of the challenge itself: still challenge-derived,
+  // still unforgeable without the challenge, and the PCR digest and the
+  // signature cover it either way. Any other length is refused, so the weaker
+  // form cannot be used to smuggle an unrelated 32-byte extraData.
+  const hashed = extraData.length === 32 && equalBytes(extraData, await sha256(expected));
+  if (!hashed && !equalBytes(extraData, expected)) {
     throw new TPMQuoteQualifyingDataMismatchError(
-      "signed quote extraData differs from expected 64-byte challenge",
+      extraData.length === 32
+        ? "signed quote extraData is neither the 64-byte challenge nor its SHA-256"
+        : "signed quote extraData differs from expected 64-byte challenge",
     );
   }
   const concat = new Uint8Array(pcrs.length * 32);
