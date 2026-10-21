@@ -31,21 +31,21 @@ export function splitHcl(hcl: Uint8Array): {
     throw new HCLReportMalformedError("invalid HCL variable-data size");
   }
   const end = 1228 + size;
-  const entries: Uint8Array[] = [];
   let pos = 1228;
   while (pos < end) {
-    if (pos + 8 > end)
-      throw new HCLReportMalformedError("truncated HCL TLV header");
-    const length = view.getUint32(pos + 4, true);
-    if (!length || pos + 8 + length > end)
+    if (pos + 8 > end) break; // trailing pad shorter than a TLV header
+    const entrySize = view.getUint32(pos + 4, true);
+    // Azure pads the variable-data region with zeros up to the declared size, so a
+    // zero length is the end of the entries rather than a malformed header. A real
+    // entry has a body, and the JSON runtime-data body is the one this returns.
+    if (entrySize === 0) break;
+    if (pos + 8 + entrySize > end)
       throw new HCLReportMalformedError("invalid HCL TLV size");
-    const body = hcl.slice(pos + 8, pos + 8 + length);
-    if (body[0] === 0x7b) entries.push(body);
-    pos += 8 + length;
+    const body = hcl.slice(pos + 8, pos + 8 + entrySize);
+    if (body[0] === 0x7b) return { report: hcl.slice(32, 1216), runtime: body };
+    pos += 8 + entrySize;
   }
-  if (entries.length !== 1)
-    throw new HCLReportMalformedError("expected one JSON runtime-data entry");
-  return { report: hcl.slice(32, 1216), runtime: entries[0]! };
+  throw new HCLReportMalformedError("expected one JSON runtime-data entry");
 }
 
 export async function runtimeAk(

@@ -305,6 +305,23 @@ describe("browser challenged hardware verifier", () => {
     });
   });
 
+  it("az-snp-vtpm: accepts an HCL report whose variable-data region is zero-padded", async () => {
+    // Azure pads the HCL variable-data region with zeros up to the declared size.
+    const s = await scenario("az-snp-vtpm");
+    const raw = Buffer.from(s.evidence.hcl_report_b64, "base64");
+    const size = raw.readUInt32LE(1216);
+    const padded = Buffer.concat([raw.subarray(0, 1228 + size), Buffer.alloc(32, 0)]);
+    padded.writeUInt32LE(size + 32, 1216);
+    const got = await verifyHardwareEvidence(
+      { ...s.evidence, hcl_report_b64: padded.toString("base64") },
+      s.release.bundle.jws,
+      s.root,
+      s.expected,
+      { ...options, expectedTlsSpkiSha256: SPKI_HEX },
+    );
+    expect(got).toMatchObject({ profile: "az-snp-vtpm", tlsSpkiSha256: SPKI_HEX });
+  });
+
   it("az-snp-vtpm: rejects a 32-byte extraData that is not the challenge hash", async () => {
     const s = await scenario("az-snp-vtpm");
     if (!("ak" in s)) throw new Error("expected the az-snp-vtpm scenario");
