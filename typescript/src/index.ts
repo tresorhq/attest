@@ -3,7 +3,7 @@
  * protocol. See README.md.
  */
 
-export const VERSION = "0.1.0-alpha.1";
+export const VERSION = "1.0.0-rc.1";
 
 export {
   ENVELOPE_SCHEMA_V1,
@@ -53,7 +53,12 @@ export {
 
 export { verifyWorkloadManifest } from "./manifest.js";
 
-export { loadBundledReleaseRoot, parseReleaseRoot } from "./releaseRoot.js";
+export {
+  loadBundledReleaseRoot,
+  loadReleaseRoot,
+  parseReleaseRoot,
+  type ReleaseRootInput,
+} from "./releaseRoot.js";
 
 export { verify, type VerifiedTuple, type VerifyOptions } from "./verify.js";
 

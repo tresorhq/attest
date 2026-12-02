@@ -1,9 +1,12 @@
 package attest
 
 import (
+	"bytes"
 	"crypto/ed25519"
+	"crypto/x509"
 	_ "embed"
 	"encoding/hex"
+	"encoding/pem"
 	"fmt"
 	"strings"
 )
@@ -24,10 +27,25 @@ func LoadBundledReleaseRoot() (ed25519.PublicKey, error) {
 	return ParseReleaseRoot(bundledReleaseRoot)
 }
 
-// ParseReleaseRoot parses a release-root pubkey file: a 32-byte raw Ed25519
-// key encoded as hex on a single non-comment, non-blank line. Lines
-// beginning with "#" or "=" are ignored.
+// ParseReleaseRoot parses a release-root public key in any of the forms it
+// is published in: the raw 32 bytes, a PEM SubjectPublicKeyInfo block, or
+// hex on a single non-comment, non-blank line (lines beginning with "#" or
+// "=" are ignored).
 func ParseReleaseRoot(data []byte) (ed25519.PublicKey, error) {
+	if len(data) == ed25519.PublicKeySize {
+		return ed25519.PublicKey(bytes.Clone(data)), nil
+	}
+	if block, _ := pem.Decode(data); block != nil {
+		key, err := x509.ParsePKIXPublicKey(block.Bytes)
+		if err != nil {
+			return nil, fmt.Errorf("release-root PEM: %w", err)
+		}
+		pub, ok := key.(ed25519.PublicKey)
+		if !ok {
+			return nil, fmt.Errorf("release-root PEM is not an Ed25519 public key")
+		}
+		return pub, nil
+	}
 	var hexLine string
 	for _, raw := range strings.Split(string(data), "\n") {
 		line := strings.TrimSpace(raw)

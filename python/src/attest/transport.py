@@ -1,33 +1,35 @@
 """``httpx`` transport that pins requests to attested Tresor endpoints.
 
-On first use against a host, the transport:
+Before the first request to a host is sent, the transport:
 
-1. fetches ``GET <scheme>://<host>/attestation``
+1. fetches ``GET https://<host>/attestation`` on a separate, unpinned
+   connection and records that connection's TLS public key
 2. fetches the JWS at ``trust_bundle_url``
 3. runs the spec §9.2 verifier (see :func:`attest.verify`)
-4. caches the verified tuple keyed on ``(host, tls_spki_sha256)``
+4. records the verified TLS key as a pin for that host
 
-On subsequent requests the live TLS certificate's
-``SubjectPublicKeyInfo`` SHA-256 is compared against the cache. A
-mismatch (cert rotation, MitM, downgrade) re-runs the verifier.
+The caller's request then travels on a connection whose TLS handshake is
+checked against those pins: a peer presenting any other key is refused
+during the handshake, before a byte of the request is written. A changed
+key (certificate rotation) triggers one fresh verification.
 
-If verification fails the connection is refused with an
-:class:`AttestationError` subclass.
+If verification fails the request is never sent and an
+:class:`AttestationError` subclass is raised.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import ssl
 import threading
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Protocol, cast
 
 import httpx
 from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from cryptography.x509 import load_der_x509_certificate
 
 from ._az_vtpm import verify_az_vtpm
@@ -44,7 +46,7 @@ from ._errors import (
     SchemaMismatchError,
     SPKIMismatchError,
 )
-from ._release_root import load_bundled_release_root
+from ._release_root import ReleaseRootInput, load_release_root
 from ._verify import VerifiedTuple, verify
 
 ATTESTATION_PATH = "/attestation"
@@ -91,6 +93,117 @@ class _VerificationCache:
         with self._lock:
             self._entries.clear()
 
+    def _live(self) -> list[_CacheKey]:
+        now = datetime.now(timezone.utc)
+        return [k for k, tup in self._entries.items() if tup.bundle_valid_until > now]
+
+    def has_host(self, host: str, port: int) -> bool:
+        """Whether an unexpired verification exists for ``(host, port)``."""
+        with self._lock:
+            return any(k.host == host and k.port == port for k in self._live())
+
+    def is_pinned(self, host: str | None, spki_hash: bytes) -> bool:
+        """Whether ``spki_hash`` is a verified, unexpired TLS key for ``host``.
+
+        The port is not part of the check: the TLS layer does not know it,
+        and a peer that completes a handshake with this key holds the very
+        key that was attested for the host.
+        """
+        with self._lock:
+            return any(k.host == host and k.spki_hash == spki_hash for k in self._live())
+
+    def knows_host(self, host: str, port: int) -> bool:
+        """Whether ``(host, port)`` was verified before, even if that expired."""
+        with self._lock:
+            return any(k.host == host and k.port == port for k in self._entries)
+
+    def drop_host(self, host: str, port: int) -> None:
+        with self._lock:
+            for k in [k for k in self._entries if k.host == host and k.port == port]:
+                del self._entries[k]
+
+
+class _PinRejected(ssl.SSLCertVerificationError):
+    """The peer's TLS key is not a verified key for the host being contacted."""
+
+
+def _spki_sha256(cert_der: bytes) -> bytes:
+    spki = load_der_x509_certificate(cert_der).public_key().public_bytes(
+        encoding=serialization.Encoding.DER,
+        format=serialization.PublicFormat.SubjectPublicKeyInfo,
+    )
+    return hashlib.sha256(spki).digest()
+
+
+def _pinned_ssl_context(
+    ctx: ssl.SSLContext, is_pinned: Callable[[str | None, bytes], bool]
+) -> ssl.SSLContext:
+    """Make every handshake on ``ctx`` fail unless the peer key is pinned.
+
+    The check runs when the handshake completes, which is before the HTTP
+    layer can write anything: nothing reaches a peer that is not pinned.
+    Both hooks are needed: blocking sockets use ``sslsocket_class``, asyncio
+    and trio use ``sslobject_class``.
+    """
+
+    def check(peer: ssl.SSLSocket | ssl.SSLObject) -> None:
+        cert_der = peer.getpeercert(True)
+        if cert_der is None or not is_pinned(peer.server_hostname, _spki_sha256(cert_der)):
+            raise _PinRejected("peer TLS key is not an attested key for this host")
+
+    class _PinnedSocket(ssl.SSLSocket):
+        def do_handshake(self, block: bool = False) -> None:
+            super().do_handshake(block)
+            check(self)
+
+    class _PinnedObject(ssl.SSLObject):
+        def do_handshake(self) -> None:
+            super().do_handshake()
+            check(self)
+
+    ctx.sslsocket_class = _PinnedSocket
+    ctx.sslobject_class = _PinnedObject
+    return ctx
+
+
+def _pin_rejected(exc: BaseException) -> bool:
+    seen: set[int] = set()
+    cur: BaseException | None = exc
+    while cur is not None and id(cur) not in seen:
+        if isinstance(cur, _PinRejected):
+            return True
+        seen.add(id(cur))
+        cur = cur.__cause__ or cur.__context__
+    return False
+
+
+def _split_ssl_kwargs(
+    httpx_kwargs: dict[str, Any],
+) -> tuple[ssl.SSLContext, ssl.SSLContext]:
+    """Return ``(probe_context, pinned_context)`` for a new transport.
+
+    The two connection pools need a context each, so a ready-made
+    ``SSLContext`` cannot be accepted through ``verify``; a CA bundle path
+    can, and anything else goes through ``ssl_context_factory``.
+    """
+    verify = httpx_kwargs.pop("verify", True)
+    factory: Callable[[], ssl.SSLContext] | None = httpx_kwargs.pop("ssl_context_factory", None)
+    if factory is None:
+        if isinstance(verify, str):
+            ca_file = verify
+
+            def factory() -> ssl.SSLContext:
+                return ssl.create_default_context(cafile=ca_file)
+
+        elif verify is True:
+            factory = httpx.create_ssl_context
+        else:
+            raise TypeError(
+                "AttestedTransport accepts verify=True or a CA bundle path; for anything "
+                "else pass ssl_context_factory=<function returning a new ssl.SSLContext>"
+            )
+    return factory(), factory()
+
 
 class _BaseAttested:
     """Shared verification machinery for the sync/async transports."""
@@ -98,15 +211,23 @@ class _BaseAttested:
     def __init__(
         self,
         *,
-        release_root_pubkey: Ed25519PublicKey | None,
+        release_root_pubkey: ReleaseRootInput | None,
         cache: _VerificationCache | None,
     ) -> None:
-        self._release_root = release_root_pubkey or load_bundled_release_root()
+        self._release_root = load_release_root(release_root_pubkey)
         self._cache = cache or _VerificationCache()
+        # Set when a host's pins were dropped after a refused handshake.
+        self._repin_pending = False
 
     @property
     def cache(self) -> _VerificationCache:
         return self._cache
+
+    def _repinning(self, request: httpx.Request) -> bool:
+        host, port = request.url.host, request.url.port or 443
+        repinning = self._repin_pending or self._cache.knows_host(host, port)
+        self._repin_pending = False
+        return repinning
 
     @staticmethod
     def _spki_hash_from_response(response: httpx.Response) -> bytes:
@@ -132,12 +253,7 @@ class _BaseAttested:
                 "could not extract peer TLS certificate from httpx response; "
                 "AttestedTransport requires HTTPS and a TLS-aware backend"
             )
-        cert = load_der_x509_certificate(cert_der)
-        spki = cert.public_key().public_bytes(
-            encoding=serialization.Encoding.DER,
-            format=serialization.PublicFormat.SubjectPublicKeyInfo,
-        )
-        return hashlib.sha256(spki).digest()
+        return _spki_sha256(cert_der)
 
     @staticmethod
     def _attestation_request(target: httpx.Request) -> httpx.Request:
@@ -211,6 +327,23 @@ class _BaseAttested:
         )
 
 
+_INIT_ARGS_DOC = """
+    Args:
+        release_root_pubkey: Override the bundled release-root key. Accepts
+            an ``Ed25519PublicKey``, the raw 32 bytes, or the contents of a
+            key file (hex or PEM) as ``bytes`` or ``str``. ``None`` (default)
+            uses the key shipped with this version of the package.
+        cache: Inject a custom :class:`_VerificationCache`; mainly useful
+            for tests.
+        verify: ``True`` (default) or the path of a CA bundle to trust
+            instead of the public CAs. An ``SSLContext`` or ``False`` is
+            refused.
+        ssl_context_factory: Returns a fresh ``ssl.SSLContext``; called twice.
+            For TLS settings ``verify`` cannot express.
+        **httpx_kwargs: Forwarded to the underlying ``httpx`` transport.
+"""
+
+
 class AttestedTransport(httpx.HTTPTransport, _BaseAttested):
     """Synchronous ``httpx`` transport that enforces attestation pinning.
 
@@ -219,61 +352,55 @@ class AttestedTransport(httpx.HTTPTransport, _BaseAttested):
         from attest import AttestedTransport
         client = httpx.Client(transport=AttestedTransport())
         client.get("https://api.tresor.co/v1/models")
-
-    Args:
-        release_root_pubkey: Override the bundled release root pubkey.
-            ``None`` (default) uses the key shipped with this version of
-            the package.
-        cache: Inject a custom :class:`_VerificationCache`; mainly useful
-            for tests.
-        **httpx_kwargs: Forwarded to :class:`httpx.HTTPTransport`.
     """
+
+    __doc__ = (__doc__ or "") + _INIT_ARGS_DOC
 
     def __init__(
         self,
         *,
-        release_root_pubkey: Ed25519PublicKey | None = None,
+        release_root_pubkey: ReleaseRootInput | None = None,
         cache: _VerificationCache | None = None,
         **httpx_kwargs: Any,
     ) -> None:
-        httpx.HTTPTransport.__init__(self, **httpx_kwargs)
         _BaseAttested.__init__(
             self,
             release_root_pubkey=release_root_pubkey,
             cache=cache,
         )
+        probe_ctx, pinned_ctx = _split_ssl_kwargs(httpx_kwargs)
+        # Fetches the public attestation documents; never carries caller data.
+        self._probe = httpx.HTTPTransport(verify=probe_ctx, **httpx_kwargs)
+        httpx.HTTPTransport.__init__(
+            self,
+            verify=_pinned_ssl_context(pinned_ctx, self._cache.is_pinned),
+            **httpx_kwargs,
+        )
 
-    def handle_request(self, request: httpx.Request) -> httpx.Response:
-        if request.url.scheme != "https":
-            raise AttestationError(
-                f"AttestedTransport refuses non-HTTPS scheme: {request.url.scheme}"
-            )
+    def close(self) -> None:
+        self._probe.close()
+        super().close()
 
-        # Issue the real request first so we have the live TLS cert. If
-        # this is the first time we've seen this (host, spki) pair, run
-        # the verifier; otherwise return the cached pass straight away.
-        response = super().handle_request(request)
+    def __exit__(self, *exc_info: object) -> None:
+        self.close()
+
+    def _attest(self, request: httpx.Request) -> None:
+        # This host's pins are about to be replaced. Request connections to it
+        # were opened under the old pins and would be reused without a new
+        # handshake, so drop them; the pool stays usable. A host seen for the
+        # first time has no connections, and closing would only interrupt
+        # responses still streaming from other hosts.
+        if self._repinning(request):
+            httpx.HTTPTransport.close(self)
+        env_resp = self._probe.handle_request(self._attestation_request(request))
         try:
-            spki_hash = self._spki_hash_from_response(response)
-        except AttestationError:
-            response.close()
-            raise
-
-        host = request.url.host
-        port = request.url.port or 443
-        key = _CacheKey(host=host, port=port, spki_hash=spki_hash)
-        if self._cache.get(key) is not None:
-            return response
-
-        # First sighting of this cert — fetch envelope & bundle and verify.
-        env_resp = super().handle_request(self._attestation_request(request))
-        try:
+            spki_hash = self._spki_hash_from_response(env_resp)
             env_resp.read()
             envelope = self._parse_envelope(env_resp.content)
         finally:
             env_resp.close()
 
-        bundle_resp = super().handle_request(self._bundle_request(envelope))
+        bundle_resp = self._probe.handle_request(self._bundle_request(envelope))
         try:
             bundle_resp.read()
             bundle_jws = self._parse_bundle(bundle_resp.content)
@@ -281,54 +408,85 @@ class AttestedTransport(httpx.HTTPTransport, _BaseAttested):
             bundle_resp.close()
 
         verified = self._verify_pair(envelope, bundle_jws, spki_hash)
+        key = _CacheKey(host=request.url.host, port=request.url.port or 443, spki_hash=spki_hash)
         self._cache.put(key, verified)
-        return response
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        if request.url.scheme != "https":
+            raise AttestationError(
+                f"AttestedTransport refuses non-HTTPS scheme: {request.url.scheme}"
+            )
+        host = request.url.host
+        port = request.url.port or 443
+
+        if not self._cache.has_host(host, port):
+            self._attest(request)
+        try:
+            return super().handle_request(request)
+        except httpx.TransportError as exc:
+            if not _pin_rejected(exc):
+                raise
+
+        # The handshake was refused before anything was sent: the host now
+        # presents a key other than the verified one. Verify once more.
+        self._cache.drop_host(host, port)
+        self._repin_pending = True
+        self._attest(request)
+        try:
+            return super().handle_request(request)
+        except httpx.TransportError as exc:
+            if _pin_rejected(exc):
+                raise SPKIMismatchError(
+                    f"{host}:{port} presented a TLS key other than the attested one"
+                ) from exc
+            raise
 
 
 class AsyncAttestedTransport(httpx.AsyncHTTPTransport, _BaseAttested):
     """Asynchronous counterpart of :class:`AttestedTransport`."""
 
+    __doc__ = (__doc__ or "") + _INIT_ARGS_DOC
+
     def __init__(
         self,
         *,
-        release_root_pubkey: Ed25519PublicKey | None = None,
+        release_root_pubkey: ReleaseRootInput | None = None,
         cache: _VerificationCache | None = None,
         **httpx_kwargs: Any,
     ) -> None:
-        httpx.AsyncHTTPTransport.__init__(self, **httpx_kwargs)
         _BaseAttested.__init__(
             self,
             release_root_pubkey=release_root_pubkey,
             cache=cache,
         )
+        probe_ctx, pinned_ctx = _split_ssl_kwargs(httpx_kwargs)
+        self._probe = httpx.AsyncHTTPTransport(verify=probe_ctx, **httpx_kwargs)
+        httpx.AsyncHTTPTransport.__init__(
+            self,
+            verify=_pinned_ssl_context(pinned_ctx, self._cache.is_pinned),
+            **httpx_kwargs,
+        )
 
-    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
-        if request.url.scheme != "https":
-            raise AttestationError(
-                f"AsyncAttestedTransport refuses non-HTTPS scheme: {request.url.scheme}"
-            )
+    async def aclose(self) -> None:
+        await self._probe.aclose()
+        await super().aclose()
 
-        response = await super().handle_async_request(request)
+    async def __aexit__(self, *exc_info: object) -> None:
+        await self.aclose()
+
+    async def _attest(self, request: httpx.Request) -> None:
+        # See AttestedTransport._attest.
+        if self._repinning(request):
+            await httpx.AsyncHTTPTransport.aclose(self)
+        env_resp = await self._probe.handle_async_request(self._attestation_request(request))
         try:
-            spki_hash = self._spki_hash_from_response(response)
-        except AttestationError:
-            await response.aclose()
-            raise
-
-        host = request.url.host
-        port = request.url.port or 443
-        key = _CacheKey(host=host, port=port, spki_hash=spki_hash)
-        if self._cache.get(key) is not None:
-            return response
-
-        env_resp = await super().handle_async_request(self._attestation_request(request))
-        try:
+            spki_hash = self._spki_hash_from_response(env_resp)
             await env_resp.aread()
             envelope = self._parse_envelope(env_resp.content)
         finally:
             await env_resp.aclose()
 
-        bundle_resp = await super().handle_async_request(self._bundle_request(envelope))
+        bundle_resp = await self._probe.handle_async_request(self._bundle_request(envelope))
         try:
             await bundle_resp.aread()
             bundle_jws = self._parse_bundle(bundle_resp.content)
@@ -336,8 +494,36 @@ class AsyncAttestedTransport(httpx.AsyncHTTPTransport, _BaseAttested):
             await bundle_resp.aclose()
 
         verified = self._verify_pair(envelope, bundle_jws, spki_hash)
+        key = _CacheKey(host=request.url.host, port=request.url.port or 443, spki_hash=spki_hash)
         self._cache.put(key, verified)
-        return response
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        if request.url.scheme != "https":
+            raise AttestationError(
+                f"AsyncAttestedTransport refuses non-HTTPS scheme: {request.url.scheme}"
+            )
+        host = request.url.host
+        port = request.url.port or 443
+
+        if not self._cache.has_host(host, port):
+            await self._attest(request)
+        try:
+            return await super().handle_async_request(request)
+        except httpx.TransportError as exc:
+            if not _pin_rejected(exc):
+                raise
+
+        self._cache.drop_host(host, port)
+        self._repin_pending = True
+        await self._attest(request)
+        try:
+            return await super().handle_async_request(request)
+        except httpx.TransportError as exc:
+            if _pin_rejected(exc):
+                raise SPKIMismatchError(
+                    f"{host}:{port} presented a TLS key other than the attested one"
+                ) from exc
+            raise
 
 
 __all__ = ["AsyncAttestedTransport", "AttestedTransport"]

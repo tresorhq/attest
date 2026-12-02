@@ -2,6 +2,8 @@ package attest
 
 import (
 	"crypto/ed25519"
+	"crypto/x509"
+	"encoding/pem"
 	"strings"
 	"testing"
 )
@@ -48,5 +50,26 @@ func TestParseReleaseRootRejectsShortKey(t *testing.T) {
 func TestParseReleaseRootRejectsEmpty(t *testing.T) {
 	if _, err := ParseReleaseRoot([]byte("# only a comment\n")); err == nil {
 		t.Fatal("expected error for empty key file")
+	}
+}
+
+func TestParseReleaseRootAcceptsRawAndPEM(t *testing.T) {
+	want, err := LoadBundledReleaseRoot()
+	if err != nil {
+		t.Fatalf("LoadBundledReleaseRoot: %v", err)
+	}
+	der, err := x509.MarshalPKIXPublicKey(want)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	forms := map[string][]byte{
+		"raw": want,
+		"pem": pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}),
+	}
+	for name, data := range forms {
+		got, err := ParseReleaseRoot(data)
+		if err != nil || !got.Equal(want) {
+			t.Errorf("%s: got %x, err %v", name, got, err)
+		}
 	}
 }
