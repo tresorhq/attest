@@ -38,8 +38,13 @@ func genTestKey(t *testing.T) (*ecdsa.PrivateKey, *JWK) {
 
 func signTestJWS(t *testing.T, pk *ecdsa.PrivateKey, kid string, payload []byte) string {
 	t.Helper()
+	return signTestJWSWithHeader(t, pk, map[string]any{"alg": "ES256", "kid": kid, "typ": "JOSE"}, payload)
+}
+
+func signTestJWSWithHeader(t *testing.T, pk *ecdsa.PrivateKey, header map[string]any, payload []byte) string {
+	t.Helper()
 	b64url := base64.RawURLEncoding.EncodeToString
-	hdr, _ := json.Marshal(map[string]string{"alg": "ES256", "kid": kid, "typ": "JOSE"})
+	hdr, _ := json.Marshal(header)
 	headerB64 := b64url(hdr)
 	payloadB64 := b64url(payload)
 	signingInput := headerB64 + "." + payloadB64
@@ -237,6 +242,14 @@ func TestVerifyJWSMalformed(t *testing.T) {
 				t.Fatal("expected error")
 			}
 		})
+	}
+}
+
+func TestVerifyJWSRejectsCriticalHeader(t *testing.T) {
+	pk, _ := genTestKey(t)
+	jws := signTestJWSWithHeader(t, pk, map[string]any{"alg": "ES256", "crit": []string{"exp"}, "exp": 1}, []byte(`{}`))
+	if _, err := VerifyJWS(&pk.PublicKey, jws); err == nil || !strings.Contains(err.Error(), "critical") {
+		t.Fatalf("expected critical header rejection, got %v", err)
 	}
 }
 

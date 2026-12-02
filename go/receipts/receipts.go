@@ -227,13 +227,18 @@ func VerifyJWS(pub *ecdsa.PublicKey, jws string) ([]byte, error) {
 		return nil, fmt.Errorf("receipts: decode header: %w", err)
 	}
 	var hdr struct {
-		Alg string `json:"alg"`
+		Alg  string          `json:"alg"`
+		Crit json.RawMessage `json:"crit"`
 	}
 	if err := json.Unmarshal(hdrBytes, &hdr); err != nil {
 		return nil, fmt.Errorf("receipts: parse header: %w", err)
 	}
 	if hdr.Alg != "ES256" {
 		return nil, fmt.Errorf("receipts: unsupported algorithm %q (expected ES256)", hdr.Alg)
+	}
+	// RFC 7515 §4.1.11: no critical extensions are understood here.
+	if hdr.Crit != nil {
+		return nil, fmt.Errorf("receipts: unsupported critical header parameters %s", hdr.Crit)
 	}
 
 	// Verify signature over header.payload.
@@ -724,17 +729,22 @@ func (v *Verifier) resolveKey(ctx context.Context, kid string) (*ecdsa.PublicKey
 
 func (v *Verifier) getJWKS(ctx context.Context) (*JWKS, error) {
 	v.mu.Lock()
-	defer v.mu.Unlock()
-	if v.jwks != nil {
-		return v.jwks, nil
+	cached := v.jwks
+	v.mu.Unlock()
+	if cached != nil {
+		return cached, nil
 	}
 	if v.jwksURL == "" {
 		return nil, fmt.Errorf("receipts: no JWKS configured (use WithJWKSURL or SetJWKS)")
 	}
+	// Fetch without holding the lock so a slow request cannot block other
+	// callers past their own deadlines.
 	jwks, err := FetchJWKS(ctx, v.jwksURL, v.httpClient)
 	if err != nil {
 		return nil, err
 	}
+	v.mu.Lock()
 	v.jwks = jwks
+	v.mu.Unlock()
 	return jwks, nil
 }
