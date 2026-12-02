@@ -52,8 +52,14 @@ go install github.com/tresorhq/attest/go/cmd/tresor-verify@latest
 # unless --release-root names a key file (hex, PEM or raw).
 tresor-verify attest --url https://api.example.com
 
-# Verify a saved receipt against the endpoint's published keys.
-tresor-verify receipt --jwks-url https://api.example.com/.well-known/jwks.json receipt.json
+# Verify a saved receipt end to end. The signing key comes from the trust
+# bundle the receipt embeds, which is checked against the release root.
+tresor-verify receipt receipt.json
+
+# Also check the signature against the endpoint's live key set, and fail if
+# the receipt lacks the material for any check.
+tresor-verify receipt --strict \
+  --jwks-url https://api.example.com/.well-known/jwks.json receipt.json
 
 # List an endpoint's receipt signing keys.
 tresor-verify jwks https://api.example.com/.well-known/jwks.json

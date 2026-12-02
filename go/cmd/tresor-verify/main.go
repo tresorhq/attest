@@ -6,11 +6,13 @@
 //
 // Verify a receipt:
 //
-//	tresor-verify receipt --jwks-url https://enclave.example/verify/jwks.json receipt.json
+//	tresor-verify receipt receipt.json
 //
-// Verify with measurement pinning:
-//
-//	tresor-verify receipt --jwks-url ... --measurement 0e3b01... receipt.json
+// The receipt is verified end to end: its signature, the trust bundle it
+// embeds against the release-root key, the workload manifest, the hardware
+// measurement and the upstream attestation outcome. Pass --jwks-url to also
+// check the signature against a live key set, and --strict to fail when the
+// receipt lacks the material for any of these checks.
 package main
 
 import (
@@ -95,7 +97,9 @@ func cmdReceipt(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("receipt", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 
-	jwksURL := fs.String("jwks-url", "", "JWKS endpoint URL (required)")
+	jwksURL := fs.String("jwks-url", "", "JWKS endpoint URL; default: use the receipt key listed in the receipt's trust bundle")
+	rootKeyPath := fs.String("release-root", "", "Path to release root Ed25519 public key (raw 32 bytes, hex or PEM); default: the key built into this binary")
+	strict := fs.Bool("strict", false, "Fail when a check cannot be performed because the receipt lacks the material for it")
 	measurement := fs.String("measurement", "", "Expected enclave measurement (optional)")
 	policyHash := fs.String("policy-hash", "", "Expected policy hash (optional)")
 	clockSkew := fs.Duration("clock-skew", 2*time.Minute, "Allowed clock skew")
@@ -110,8 +114,9 @@ func cmdReceipt(args []string, stdout, stderr io.Writer) int {
 		fs.PrintDefaults()
 		return 1
 	}
-	if *jwksURL == "" {
-		fmt.Fprintln(stderr, "error: --jwks-url is required")
+	releaseRoot, err := loadReleaseRootKey(*rootKeyPath)
+	if err != nil {
+		fmt.Fprintf(stderr, "error: load release root: %v\n", err)
 		return 1
 	}
 
@@ -133,9 +138,16 @@ func cmdReceipt(args []string, stdout, stderr io.Writer) int {
 	}
 
 	// Build verifier options.
-	var opts []receipts.Option
-	opts = append(opts, receipts.WithJWKSURL(*jwksURL))
-	opts = append(opts, receipts.WithClockSkew(*clockSkew))
+	opts := []receipts.Option{
+		receipts.WithClockSkew(*clockSkew),
+		receipts.WithReleaseRoot(releaseRoot),
+	}
+	if *jwksURL != "" {
+		opts = append(opts, receipts.WithJWKSURL(*jwksURL))
+	}
+	if *strict {
+		opts = append(opts, receipts.WithStrict())
+	}
 	if *measurement != "" {
 		opts = append(opts, receipts.WithExpectedMeasurement(*measurement))
 	}
@@ -146,27 +158,64 @@ func cmdReceipt(args []string, stdout, stderr io.Writer) int {
 	v := receipts.NewVerifier(opts...)
 
 	result, err := v.VerifyRaw(ctx, data)
-	if err != nil {
-		fmt.Fprintf(stderr, "FAIL: %v\n", err)
-		return 1
-	}
-
-	// Full verification succeeded.
 	if *jsonOutput {
-		out := map[string]any{
-			"status":       "verified",
-			"receipt_type": result.ReceiptType,
-			"jws_kid":      result.KeyID,
+		out := map[string]any{"status": "verified"}
+		if err != nil {
+			out["status"] = "failed"
+			out["error"] = err.Error()
+		}
+		if result != nil {
+			out["receipt_type"] = result.ReceiptType
+			out["jws_kid"] = result.KeyID
+			out["checks"] = result.Checks
 		}
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
 		enc.Encode(out)
-	} else {
-		fmt.Fprintln(stdout, "PASS")
+	} else if result != nil {
+		printChecks(stdout, result.Checks)
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "FAIL: %v\n", err)
+		return 1
+	}
+	if !*jsonOutput {
+		passed, skipped := 0, 0
+		for _, c := range result.Checks {
+			switch c.Status {
+			case receipts.CheckPassed:
+				passed++
+			case receipts.CheckSkipped:
+				skipped++
+			}
+		}
+		summary := fmt.Sprintf("%d checks passed", passed)
+		if skipped > 0 {
+			summary += fmt.Sprintf(", %d not performed; --strict fails on these", skipped)
+		}
+		fmt.Fprintf(stdout, "\nResult:        PASS (%s)\n", summary)
 		fmt.Fprintf(stdout, "Receipt type:  %s\n", result.ReceiptType)
 		fmt.Fprintf(stdout, "Key ID:        %s\n", result.KeyID)
 	}
 	return 0
+}
+
+// printChecks writes one line per verification step.
+func printChecks(w io.Writer, checks []receipts.Check) {
+	width := 0
+	for _, c := range checks {
+		if len(c.Name) > width {
+			width = len(c.Name)
+		}
+	}
+	labels := map[receipts.CheckStatus]string{
+		receipts.CheckPassed:  "PASS",
+		receipts.CheckFailed:  "FAIL",
+		receipts.CheckSkipped: "SKIP",
+	}
+	for _, c := range checks {
+		fmt.Fprintf(w, "%s  %-*s  %s\n", labels[c.Status], width, c.Name, c.Detail)
+	}
 }
 
 func normalizeReceiptInput(data []byte) ([]byte, error) {

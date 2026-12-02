@@ -707,7 +707,7 @@ func TestVerifierRouterReceiptCompat(t *testing.T) {
 	if err != nil {
 		t.Fatalf("VerifyEnvelope: %v", err)
 	}
-	if result.ReceiptType != ReceiptTypeMessage {
+	if result.ReceiptType != ReceiptTypeRouter {
 		t.Fatalf("receipt_type = %q", result.ReceiptType)
 	}
 	if _, ok := result.Receipt.(*RouterReceipt); !ok {
