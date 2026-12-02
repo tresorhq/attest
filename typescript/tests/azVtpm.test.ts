@@ -20,6 +20,7 @@ import {
   RuntimeDataMalformedError,
   TPMQuoteMalformedError,
   TPMQuotePCRDigestMismatchError,
+  TPMQuotePCRPolicyMismatchError,
   TPMQuoteSignatureInvalidError,
   TPMQuoteQualifyingDataMismatchError,
   verifyAzVTPM,
@@ -33,6 +34,7 @@ import {
 import { encodeReportSignature } from "../src/snp.js";
 
 import {
+  AZ_PCR_POLICY,
   buildBundle,
   buildChain,
   buildManifest,
@@ -173,7 +175,9 @@ interface AzScenario {
   ak: { publicKey: KeyObject; privateKey: KeyObject };
 }
 
-async function buildAzScenario(): Promise<AzScenario> {
+async function buildAzScenario(
+  allowedVtpmPcrs?: Record<string, string[]> | null,
+): Promise<AzScenario> {
   const chain = await buildChain();
   const { publicKey: rrPub, privateKey: rrPriv } =
     generateKeyPairSync("ed25519");
@@ -182,6 +186,7 @@ async function buildAzScenario(): Promise<AzScenario> {
     tagHex: manifest.tagHex,
     releaseRootPriv: rrPriv,
     releaseRootPub: rrPub,
+    allowedVtpmPcrs,
   });
 
   const spki = Buffer.from(SPKI_HEX, "hex");
@@ -336,6 +341,23 @@ describe("HCL splitter / runtime_data / TPMS_ATTEST parsers", () => {
 // ── Negative paths ──────────────────────────────────────────────────
 
 describe("verifyAzVTPM negative paths", () => {
+  it.each([
+    ["the bundle approves no PCR values", null],
+    ["a quoted value is not approved", { ...AZ_PCR_POLICY, 2: ["ff".repeat(32)] }],
+    ["a quoted PCR is unpinned", { 0: AZ_PCR_POLICY[0]!, 1: AZ_PCR_POLICY[1]! }],
+    ["a pinned PCR is not in the quote", { ...AZ_PCR_POLICY, 7: ["07".repeat(32)] }],
+  ])("rejects the quote when %s", async (_name, policy) => {
+    const sc = await buildAzScenario(policy);
+    expect(() =>
+      verifyAzVTPM(
+        parseEnvelopeAzVTPM(sc.envelopeDict),
+        sc.bundleJws,
+        sc.releaseRootPub,
+        sc.spki,
+      ),
+    ).toThrow(TPMQuotePCRPolicyMismatchError);
+  });
+
   it("rejects AK binding mismatch", async () => {
     const chain = await buildChain();
     const { publicKey: rrPub, privateKey: rrPriv } =

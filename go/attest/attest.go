@@ -81,6 +81,10 @@ type TrustBundle struct {
 	// omit this field entirely; SDKs then fall back to the release-
 	// root key (single-key model, back-compat).
 	DelegatedKeys *DelegatedKeys `json:"delegated_keys,omitempty"`
+
+	// AllowedVTPMPCRs maps a PCR index to its approved SHA-256 values.
+	// Required to verify a v1.az-snp-vtpm envelope; unused by v1.
+	AllowedVTPMPCRs map[string][]string `json:"allowed_vtpm_pcrs,omitempty"`
 }
 
 // DelegatedKeys lists keys the release-root authorizes via this bundle.

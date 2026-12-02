@@ -204,9 +204,14 @@ def manifest(release_root_priv: ed25519.Ed25519PrivateKey) -> SyntheticManifest:
     return build_manifest(release_root_priv)
 
 
+# PCR values the synthetic Azure vTPM quote carries (PCRs 0..2).
+AZ_PCR_POLICY: dict[str, list[str]] = {str(i): [bytes([i]).hex() * 32] for i in range(3)}
+
+
 def build_bundle(
     chain: SyntheticChain,
     *,
+    allowed_vtpm_pcrs: dict[str, list[str]] | None = AZ_PCR_POLICY,
     measurement_hex: str = MEASUREMENT_HEX,
     tag_hex: str = TAG_HEX,
     valid_days: int = 30,
@@ -238,6 +243,8 @@ def build_bundle(
         "amd_root_ca_pem": chain.root_pem,
         "receipt_jwks": {"keys": []},
     }
+    if allowed_vtpm_pcrs is not None:
+        payload["allowed_vtpm_pcrs"] = allowed_vtpm_pcrs
     jws = sign_bundle(payload, priv)
     return SyntheticBundle(
         jws=jws,

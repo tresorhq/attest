@@ -25,6 +25,7 @@ from attest import (
     RuntimeDataMalformedError,
     TPMQuoteMalformedError,
     TPMQuotePCRDigestMismatchError,
+    TPMQuotePCRPolicyMismatchError,
     TPMQuoteQualifyingDataMismatchError,
     TPMQuoteSignatureInvalidError,
     verify_az_vtpm,
@@ -38,6 +39,7 @@ from attest._az_vtpm import (
 from attest._bundle import sign_bundle
 from attest._snp import encode_report_signature
 from tests.conftest import (
+    AZ_PCR_POLICY,
     MEASUREMENT_HEX,
     SPKI_HEX,
     TRUST_BUNDLE_URL,
@@ -276,6 +278,37 @@ def test_verify_az_vtpm_accepts_delegated_manifest_key(
     assert out.workload_manifest.version == manifest.payload["version"]
 
 
+@pytest.mark.parametrize(
+    "policy",
+    [
+        None,  # bundle approves no PCR values at all
+        {**AZ_PCR_POLICY, "2": ["ff" * 32]},  # a quoted value is not approved
+        {k: v for k, v in AZ_PCR_POLICY.items() if k != "2"},  # a quoted PCR is unpinned
+        {**AZ_PCR_POLICY, "7": ["07" * 32]},  # a pinned PCR is not in the quote
+    ],
+)
+def test_verify_az_vtpm_rejects_unapproved_pcrs(
+    chain: SyntheticChain,
+    manifest: SyntheticManifest,
+    release_root_priv: ed25519.Ed25519PrivateKey,
+    policy: dict[str, list[str]] | None,
+) -> None:
+    bundle = build_bundle(
+        chain,
+        tag_hex=manifest.tag_hex,
+        release_root_priv=release_root_priv,
+        allowed_vtpm_pcrs=policy,
+    )
+    az = build_az_fixture(chain, manifest, bundle)
+    with pytest.raises(TPMQuotePCRPolicyMismatchError):
+        verify_az_vtpm(
+            EnvelopeAzVTPM.from_dict(az.envelope_dict),
+            bundle.jws,
+            bundle.release_root_pubkey,
+            az.spki_bytes,
+        )
+
+
 # ── Unit tests for parsers ─────────────────────────────────────────────
 
 
@@ -314,6 +347,7 @@ def test_parse_tpms_attest_roundtrip() -> None:
     q = parse_tpms_attest(build_tpms_attest(extra, pcr))
     assert q.extra_data == extra
     assert q.pcr_digest == pcr
+    assert q.pcr_indices == (0, 1, 2)
 
 
 # ── Negative path checks ───────────────────────────────────────────────

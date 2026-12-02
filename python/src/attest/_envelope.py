@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -166,6 +167,9 @@ class TrustBundle:
     # signing key (release root). Older bundles omit this field; the
     # SDK then falls back to the release-root key (single-key model).
     delegated_keys: DelegatedKeys | None = None
+    # Approved Azure vTPM PCR values: PCR index -> allowed SHA-256 values.
+    # Required to verify a ``v1.az-snp-vtpm`` envelope; unused by ``v1``.
+    allowed_vtpm_pcrs: Mapping[int, tuple[str, ...]] | None = None
 
     @classmethod
     def from_dict(cls, raw: Mapping[str, Any]) -> TrustBundle:
@@ -186,6 +190,7 @@ class TrustBundle:
                 amd_root_ca_pem=str(raw.get("amd_root_ca_pem", "")),
                 receipt_jwks=dict(raw.get("receipt_jwks", {})),
                 delegated_keys=DelegatedKeys.from_dict(raw.get("delegated_keys")),
+                allowed_vtpm_pcrs=_parse_allowed_vtpm_pcrs(raw.get("allowed_vtpm_pcrs")),
             )
         except (KeyError, TypeError, ValueError) as exc:
             raise BundleMalformedError(f"missing/invalid field: {exc}") from exc
@@ -194,6 +199,36 @@ class TrustBundle:
                 f"trust bundle schema {bundle.schema!r} != {TRUST_BUNDLE_SCHEMA_V1!r}"
             )
         return bundle
+
+
+_PCR_VALUE_RE = re.compile(r"[0-9a-f]{64}")
+
+
+def _parse_allowed_vtpm_pcrs(raw: Any) -> Mapping[int, tuple[str, ...]] | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, Mapping):
+        raise BundleMalformedError("allowed_vtpm_pcrs is not an object")
+    policy: dict[int, tuple[str, ...]] = {}
+    for index, values in raw.items():
+        if (
+            not isinstance(index, str)
+            or not index.isascii()
+            or not index.isdigit()
+            or str(int(index)) != index
+            or int(index) > 23
+        ):
+            raise BundleMalformedError(f"allowed_vtpm_pcrs: bad PCR index {index!r}")
+        if (
+            not isinstance(values, list)
+            or not values
+            or not all(isinstance(v, str) and _PCR_VALUE_RE.fullmatch(v) for v in values)
+        ):
+            raise BundleMalformedError(
+                f"allowed_vtpm_pcrs[{index}]: expected a non-empty list of lowercase SHA-256 hex"
+            )
+        policy[int(index)] = tuple(values)
+    return policy
 
 
 def _parse_rfc3339(s: str) -> datetime:

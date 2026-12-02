@@ -28,6 +28,7 @@ import {
   TCBBelowFloorError,
   TPMQuoteMalformedError,
   TPMQuotePCRDigestMismatchError,
+  TPMQuotePCRPolicyMismatchError,
   TPMQuoteQualifyingDataMismatchError,
   TPMQuoteSignatureInvalidError,
   VCEKChainInvalidError,
@@ -48,6 +49,7 @@ const HCL_VAR_HEADER_SIZE = 12;
 const HCL_INNER_TLV_HEADER_SIZE = 8;
 const TPM_GENERATED = 0xff544347;
 const TPM_ST_ATTEST_QUOTE = 0x8018;
+const TPM_ALG_SHA256 = 0x000b;
 
 export function verifyAzVTPM(
   envelope: EnvelopeAzVTPM,
@@ -201,6 +203,27 @@ export function verifyAzVTPM(
       `REPORTED_TCB(boot_loader=${tcb.bootLoader}, snp=${tcb.snp}, microcode=${tcb.microcode}) below min_tcb`,
     );
   }
+  // The quote proves which PCR values the vTPM holds, not that they are
+  // acceptable: that is the bundle's decision, so it must approve them.
+  const policy = Object.entries(bundle.allowedVtpmPcrs ?? {});
+  if (policy.length === 0) {
+    throw new TPMQuotePCRPolicyMismatchError(
+      "trust bundle carries no allowed_vtpm_pcrs to approve the quoted PCRs",
+    );
+  }
+  const quoted = envelope.tpmQuote.pcrsSha256Hex;
+  if (
+    quote.pcrIndices.length !== quoted.length ||
+    policy.length !== quoted.length ||
+    quote.pcrIndices.some(
+      (index, i) =>
+        !bundle.allowedVtpmPcrs?.[index]?.includes(quoted[i]!.toLowerCase()),
+    )
+  ) {
+    throw new TPMQuotePCRPolicyMismatchError(
+      "signed PCR selection/values are not approved by allowed_vtpm_pcrs",
+    );
+  }
   let manifestKey = releaseRootPubKey;
   const dk = bundle.delegatedKeys?.workloadManifest;
   if (dk !== undefined) {
@@ -351,6 +374,8 @@ export function extractAKFromRuntimeData(runtimeData: Uint8Array): KeyObject {
 export interface TPMSAttest {
   readonly extraData: Buffer;
   readonly pcrDigest: Buffer;
+  /** Signed PCR selection, ascending. */
+  readonly pcrIndices: readonly number[];
 }
 
 export function parseTPMSAttest(buf: Uint8Array): TPMSAttest {
@@ -372,17 +397,18 @@ export function parseTPMSAttest(buf: Uint8Array): TPMSAttest {
     const extraData = r.tpm2b();
     r.skip(17); // clockInfo
     r.u64(); // firmwareVersion
-    const count = r.u32();
-    if (count > 8) {
-      throw new TPMQuoteMalformedError(`pcrSelect count=${count} implausible`);
+    if (r.u32() !== 1 || r.u16() !== TPM_ALG_SHA256 || r.u8() !== 3) {
+      throw new TPMQuoteMalformedError(
+        "expected one SHA-256 PCR bank with 24-bit selection",
+      );
     }
-    for (let i = 0; i < count; i++) {
-      r.u16();
-      const sz = r.u8();
-      r.skip(sz);
+    const mask = [r.u8(), r.u8(), r.u8()];
+    const pcrIndices: number[] = [];
+    for (let i = 0; i < 24; i++) {
+      if (mask[i >> 3]! & (1 << (i % 8))) pcrIndices.push(i);
     }
     const pcrDigest = r.tpm2b();
-    return { extraData, pcrDigest };
+    return { extraData, pcrDigest, pcrIndices };
   } catch (e) {
     if (e instanceof TPMQuoteMalformedError) throw e;
     throw new TPMQuoteMalformedError((e as Error).message);

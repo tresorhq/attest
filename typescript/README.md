@@ -171,8 +171,9 @@ asynchronous verification.
 - Browsers cannot inspect live HTTPS TLS SPKI. The returned digest is
   hardware-bound evidence, **not** proof of the browser's TLS peer key.
   `expectedTlsSpkiSha256` only compares an independently supplied pin.
-- The shared trust-bundle schema currently has no PCR-value allowlist or
-  SNP guest-policy constraints. Without caller `pcrPolicy`, Azure establishes
+- This API does not read the trust bundle's `allowed_vtpm_pcrs` (the Node
+  verifier enforces it), and the bundle schema has no SNP guest-policy
+  constraints. Without caller `pcrPolicy`, Azure establishes
   PCR integrity, not approval of those PCR values. Only one SHA-256 PCR bank,
   a 24-bit selection, and RSA-SSA quotes are supported; other forms fail closed.
 - As in the existing Node verifier, the TCB floor checks reported

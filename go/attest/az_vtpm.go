@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"strconv"
 	"time"
 )
 
@@ -88,6 +89,7 @@ var (
 	ErrTPMQuoteMalformed               = errors.New("attest: TPM2 quote (TPMS_ATTEST) malformed")
 	ErrTPMQuoteQualifyingDataMismatch  = errors.New("attest: TPM2 quote qualifyingData != SHA-256(spki || tag)")
 	ErrTPMQuotePCRDigestMismatch       = errors.New("attest: TPM2 quote PCR digest does not match envelope PCRs")
+	ErrTPMQuotePCRPolicyMismatch       = errors.New("attest: quoted PCRs not approved by trust bundle allowed_vtpm_pcrs")
 	ErrTPMQuoteSignatureInvalid        = errors.New("attest: TPM2 quote RSA signature invalid")
 )
 
@@ -228,6 +230,9 @@ func VerifyAzVTPM(in InputsAzVTPM) (*VerifiedTuple, error) {
 		return nil, fmt.Errorf("%w: have %d/%d/%d want %d/%d/%d",
 			ErrTCBBelowFloor, tcb.BootLoader, tcb.SNP, tcb.Microcode,
 			bundle.MinTCB.BootLoader, bundle.MinTCB.SNP, bundle.MinTCB.Microcode)
+	}
+	if err := verifyPCRPolicy(bundle.AllowedVTPMPCRs, attest.PCRIndices, in.Envelope.TPMQuote.PCRsSHA256Hex); err != nil {
+		return nil, err
 	}
 	manifestKey, err := workloadManifestVerificationKey(bundle, in.ReleaseRootPubKey)
 	if err != nil {
@@ -373,8 +378,9 @@ func extractAKFromRuntimeData(runtimeData []byte) (*rsa.PublicKey, error) {
 // checks. Only quote-type attestations (type=TPM_ST_ATTEST_QUOTE) are
 // supported.
 type tpmsAttest struct {
-	ExtraData []byte // qualifyingData passed to TPM2_Quote
-	PCRDigest []byte // sha256 over concatenated PCR values
+	ExtraData  []byte // qualifyingData passed to TPM2_Quote
+	PCRDigest  []byte // sha256 over concatenated PCR values
+	PCRIndices []int  // signed PCR selection, ascending
 }
 
 // parseTPMSAttest decodes TPMS_ATTEST wire format (no TPM2B size prefix).
@@ -425,26 +431,55 @@ func parseTPMSAttest(buf []byte) (*tpmsAttest, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: pcrSelect count: %v", ErrTPMQuoteMalformed, err)
 	}
-	if count > 8 {
-		return nil, fmt.Errorf("%w: pcrSelect count=%d implausible", ErrTPMQuoteMalformed, count)
+	hash, err := r.u16()
+	if err != nil {
+		return nil, fmt.Errorf("%w: pcrSelect hash: %v", ErrTPMQuoteMalformed, err)
 	}
-	for i := uint32(0); i < count; i++ {
-		if _, err := r.u16(); err != nil { // hash
-			return nil, fmt.Errorf("%w: pcrSelect[%d] hash: %v", ErrTPMQuoteMalformed, i, err)
-		}
-		size, err := r.u8()
-		if err != nil {
-			return nil, fmt.Errorf("%w: pcrSelect[%d] size: %v", ErrTPMQuoteMalformed, i, err)
-		}
-		if err := r.skip(int(size)); err != nil {
-			return nil, fmt.Errorf("%w: pcrSelect[%d] mask: %v", ErrTPMQuoteMalformed, i, err)
+	size, err := r.u8()
+	if err != nil {
+		return nil, fmt.Errorf("%w: pcrSelect size: %v", ErrTPMQuoteMalformed, err)
+	}
+	if count != 1 || hash != 0x000b || size != 3 {
+		return nil, fmt.Errorf("%w: expected one SHA-256 PCR bank with 24-bit selection", ErrTPMQuoteMalformed)
+	}
+	if err := r.skip(3); err != nil {
+		return nil, fmt.Errorf("%w: pcrSelect mask: %v", ErrTPMQuoteMalformed, err)
+	}
+	mask := r.buf[r.pos-3 : r.pos]
+	var pcrIndices []int
+	for i := 0; i < 24; i++ {
+		if mask[i>>3]&(1<<(i%8)) != 0 {
+			pcrIndices = append(pcrIndices, i)
 		}
 	}
 	pcrDigest, err := r.tpm2b()
 	if err != nil {
 		return nil, fmt.Errorf("%w: pcrDigest: %v", ErrTPMQuoteMalformed, err)
 	}
-	return &tpmsAttest{ExtraData: extraData, PCRDigest: pcrDigest}, nil
+	return &tpmsAttest{ExtraData: extraData, PCRDigest: pcrDigest, PCRIndices: pcrIndices}, nil
+}
+
+// verifyPCRPolicy requires the bundle to approve exactly the PCRs the TPM
+// signed. The quote proves which PCR values the vTPM holds, not that they are
+// acceptable: that is the bundle's decision.
+func verifyPCRPolicy(policy map[string][]string, indices []int, pcrsHex []string) error {
+	if len(policy) == 0 {
+		return fmt.Errorf("%w: trust bundle carries no allowed_vtpm_pcrs", ErrTPMQuotePCRPolicyMismatch)
+	}
+	if len(indices) != len(pcrsHex) || len(policy) != len(indices) {
+		return fmt.Errorf("%w: policy pins %d PCRs, quote selects %d, envelope carries %d",
+			ErrTPMQuotePCRPolicyMismatch, len(policy), len(indices), len(pcrsHex))
+	}
+	for i, index := range indices {
+		allowed, ok := policy[strconv.Itoa(index)]
+		if !ok {
+			return fmt.Errorf("%w: PCR%d quoted but not pinned", ErrTPMQuotePCRPolicyMismatch, index)
+		}
+		if !containsFold(allowed, pcrsHex[i]) {
+			return fmt.Errorf("%w: PCR%d=%s not approved", ErrTPMQuotePCRPolicyMismatch, index, pcrsHex[i])
+		}
+	}
+	return nil
 }
 
 // tpmReader is a minimal big-endian byte reader for TPM wire structures.

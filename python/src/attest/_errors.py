@@ -119,6 +119,10 @@ class TPMQuotePCRDigestMismatchError(AttestationError):
     """The PCR digest signed by the TPM does not match ``SHA-256(concat(envelope PCRs))``."""
 
 
+class TPMQuotePCRPolicyMismatchError(AttestationError):
+    """The quoted PCRs are not approved by the trust bundle's ``allowed_vtpm_pcrs``."""
+
+
 class TPMQuoteSignatureInvalidError(AttestationError):
     """RSA-SSA SHA-256 signature over the TPM2 quote does not verify under the AK."""
 
@@ -143,6 +147,7 @@ __all__ = [
     "TCBBelowFloorError",
     "TPMQuoteMalformedError",
     "TPMQuotePCRDigestMismatchError",
+    "TPMQuotePCRPolicyMismatchError",
     "TPMQuoteQualifyingDataMismatchError",
     "TPMQuoteSignatureInvalidError",
     "VCEKChainInvalidError",
