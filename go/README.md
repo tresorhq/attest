@@ -4,10 +4,9 @@ The Go SDK for **Tresor Attestation**. Verify that an HTTPS endpoint really
 is the exact binary you expect, running inside an AMD SEV-SNP confidential VM
 — before your application code talks to it.
 
-Also powers the `tresor-verify attest` CLI in [`tresorhq/zero`][zero] for
-one-shot command-line checks.
-
-[zero]: https://github.com/tresorhq/zero
+The module also contains the [`tresor-verify`](#tresor-verify-cli) CLI for
+one-shot command-line checks, and the [`receipts`](./receipts) package for
+verifying signed receipts.
 
 ## Install
 
@@ -41,6 +40,27 @@ can pass any `ed25519.PublicKey` directly.
 
 See [`attest/attest.go`](./attest/attest.go) for the full `Inputs` /
 `VerifiedTuple` shapes and the sentinel error list.
+
+## `tresor-verify` CLI
+
+```bash
+go install github.com/tresorhq/attest/go/cmd/tresor-verify@latest
+```
+
+```bash
+# Is this endpoint an attested workload? Uses the built-in release-root key
+# unless --release-root names a key file (hex, PEM or raw).
+tresor-verify attest --url https://api.example.com
+
+# Verify a saved receipt against the endpoint's published keys.
+tresor-verify receipt --jwks-url https://api.example.com/.well-known/jwks.json receipt.json
+
+# List an endpoint's receipt signing keys.
+tresor-verify jwks https://api.example.com/.well-known/jwks.json
+```
+
+Each command exits non-zero on failure and takes `--json` (except `jwks`)
+for machine-readable output; `tresor-verify <command> --help` lists the flags.
 
 ## Test
 
