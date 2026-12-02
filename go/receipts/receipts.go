@@ -14,10 +14,12 @@ package receipts
 import (
 	"context"
 	"crypto/ecdsa"
+	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math/big"
@@ -25,6 +27,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/tresorhq/attest/go/attest"
 )
 
 // SchemaVersion is the schema version this package writes in its own
@@ -49,6 +53,9 @@ func supportedSchemaVersion(v string) bool {
 const (
 	ReceiptTypeModel   = "model"
 	ReceiptTypeMessage = "message"
+	// ReceiptTypeRouter is reported for inference API receipts. Their payload
+	// has no receipt_type field; they are recognised by their shape.
+	ReceiptTypeRouter = "router"
 )
 
 // ---------------------------------------------------------------------------
@@ -70,11 +77,40 @@ type ModelReceipt struct {
 	EnclaveMeasurement  string    `json:"enclave_measurement"`
 	PolicyHash          string    `json:"policy_hash"`
 	PolicyVersion       string    `json:"policy_version,omitempty"`
+	PolicyURL           string    `json:"policy_url,omitempty"`
 	SelectedModel       ModelInfo `json:"selected_model"`
+	TresorAttestation   any       `json:"tresor_attestation,omitempty"`
 	ProviderAttestation any       `json:"provider_attestation,omitempty"`
-	Nonce               string    `json:"nonce,omitempty"`
-	IssuedAt            string    `json:"issued_at"`
-	ExpiresAt           string    `json:"expires_at"`
+	// Release binding of the issuing workload (schema 1.3.0): the signed
+	// workload manifest, its SHA-256 tag, and the trust bundle that was
+	// live when the receipt was signed.
+	WorkloadIdentityManifestJWS string `json:"workload_identity_manifest_jws,omitempty"`
+	WorkloadIdentityTag         string `json:"workload_identity_tag,omitempty"`
+	Workload                    string `json:"workload,omitempty"`
+	TrustBundleURL              string `json:"trust_bundle_url,omitempty"`
+	TrustBundleJWS              string `json:"trust_bundle_jws,omitempty"`
+	// RouterReceipt is the compact JWS the inference router issued for the
+	// pre-flight evidence call, when embedded.
+	RouterReceipt string `json:"router_receipt,omitempty"`
+	// VerifierSignature is a legacy field. JWS receipts leave it empty; the
+	// JWS signature is the only signature.
+	VerifierSignature string `json:"verifier_signature,omitempty"`
+	VerifierBuildID   string `json:"verifier_build_id,omitempty"`
+	Nonce             string `json:"nonce,omitempty"`
+	IssuedAt          string `json:"issued_at"`
+	ExpiresAt         string `json:"expires_at"`
+}
+
+// ProcessingStep is one attested call within a chat run (schema 1.4.0).
+type ProcessingStep struct {
+	Role           string `json:"role"`
+	Model          string `json:"model"`
+	Provider       string `json:"provider,omitempty"`
+	TEE            string `json:"tee,omitempty"`
+	ReceiptID      string `json:"receipt_id,omitempty"`
+	Verified       bool   `json:"verified"`
+	EvidencePruned bool   `json:"evidence_pruned,omitempty"`
+	ReceiptSHA256  string `json:"receipt_sha256,omitempty"`
 }
 
 // MessageReceipt proves the request/response digests for a specific exchange.
@@ -84,35 +120,65 @@ type MessageReceipt struct {
 	EnclaveMeasurement  string    `json:"enclave_measurement"`
 	PolicyHash          string    `json:"policy_hash"`
 	PolicyVersion       string    `json:"policy_version,omitempty"`
+	PolicyURL           string    `json:"policy_url,omitempty"`
 	Model               ModelInfo `json:"model"`
 	RequestDigest       string    `json:"request_digest"`
 	ResponseDigest      string    `json:"response_digest"`
 	ChatID              string    `json:"chat_id,omitempty"`
+	TresorAttestation   any       `json:"tresor_attestation,omitempty"`
 	ProviderAttestation any       `json:"provider_attestation,omitempty"`
-	Nonce               string    `json:"nonce,omitempty"`
-	IssuedAt            string    `json:"issued_at"`
-	ExpiresAt           string    `json:"expires_at"`
+	// Release binding of the issuing workload (schema 1.3.0): the signed
+	// workload manifest, its SHA-256 tag, and the trust bundle that was
+	// live when the receipt was signed.
+	WorkloadIdentityManifestJWS string `json:"workload_identity_manifest_jws,omitempty"`
+	WorkloadIdentityTag         string `json:"workload_identity_tag,omitempty"`
+	Workload                    string `json:"workload,omitempty"`
+	TrustBundleURL              string `json:"trust_bundle_url,omitempty"`
+	TrustBundleJWS              string `json:"trust_bundle_jws,omitempty"`
+	// RouterReceipt is the compact JWS the inference router issued for the
+	// request, when embedded. Schema 1.4.0 prefers RouterReceiptID plus
+	// RouterAttestation over an embedded copy.
+	RouterReceipt   string `json:"router_receipt,omitempty"`
+	RouterReceiptID string `json:"router_receipt_id,omitempty"`
+	// RouterAttestation is the router's attestation block as frozen into the
+	// answer receipt.
+	RouterAttestation *AttestationInfo `json:"router_attestation,omitempty"`
+	// ProcessingSteps lists every attested call in the run.
+	ProcessingSteps   []ProcessingStep `json:"processing_steps,omitempty"`
+	VerifierSignature string           `json:"verifier_signature,omitempty"`
+	VerifierBuildID   string           `json:"verifier_build_id,omitempty"`
+	Nonce             string           `json:"nonce,omitempty"`
+	IssuedAt          string           `json:"issued_at"`
+	ExpiresAt         string           `json:"expires_at"`
 }
 
-// RouterReceipt is the signed payload currently returned by the inference API
-// receipt endpoint. It predates the public receipt schema but carries the
-// request/response integrity claims needed for verification.
+// RouterReceipt is the signed payload returned by the inference API receipt
+// endpoint. It has no receipt_type or schema_version field.
 type RouterReceipt struct {
-	JTI                  string           `json:"jti"`
-	IAT                  int64            `json:"iat"`
-	ReceiptSignature     *SignatureInfo   `json:"receipt_signature,omitempty"`
-	RoutedModel          string           `json:"routed_model"`
-	Modality             string           `json:"modality,omitempty"`
-	BillingUnit          string           `json:"billing_unit,omitempty"`
-	AudioSeconds         float64          `json:"audio_seconds,omitempty"`
-	PromptTokens         int              `json:"prompt_tokens"`
-	CompletionTokens     int              `json:"completion_tokens"`
-	RequestDigest        string           `json:"request_digest"`
-	ResponseDigest       string           `json:"response_digest"`
-	DigestVersion        int              `json:"digest_version"`
-	Failover             bool             `json:"failover"`
-	RouterAttestation    *AttestationInfo `json:"router_attestation,omitempty"`
-	InferenceAttestation *AttestationInfo `json:"inference_attestation,omitempty"`
+	JTI                    string           `json:"jti"`
+	IAT                    int64            `json:"iat"`
+	ReceiptSignature       *SignatureInfo   `json:"receipt_signature,omitempty"`
+	RequestedRoute         string           `json:"requested_route,omitempty"`
+	RoutedModel            string           `json:"routed_model"`
+	Modality               string           `json:"modality,omitempty"`
+	BillingUnit            string           `json:"billing_unit,omitempty"`
+	AudioSeconds           float64          `json:"audio_seconds,omitempty"`
+	PromptTokens           int              `json:"prompt_tokens"`
+	CompletionTokens       int              `json:"completion_tokens"`
+	PromptUncachedTokens   int              `json:"prompt_uncached_tokens,omitempty"`
+	PromptCachedTokens     int              `json:"prompt_cached_tokens,omitempty"`
+	PromptCacheReadTokens  int              `json:"prompt_cache_read_tokens,omitempty"`
+	PromptCacheWriteTokens int              `json:"prompt_cache_write_tokens,omitempty"`
+	CacheIsolationMode     string           `json:"cache_isolation_mode,omitempty"`
+	Reasoning              map[string]any   `json:"reasoning,omitempty"`
+	RequestDigest          string           `json:"request_digest"`
+	ResponseDigest         string           `json:"response_digest"`
+	DigestVersion          int              `json:"digest_version"`
+	Failover               bool             `json:"failover"`
+	Role                   string           `json:"role,omitempty"`
+	GenerationID           string           `json:"generation_id,omitempty"`
+	RouterAttestation      *AttestationInfo `json:"router_attestation,omitempty"`
+	InferenceAttestation   *AttestationInfo `json:"inference_attestation,omitempty"`
 	// ProviderAttestation is a legacy alias preserved so older router receipts
 	// still decode. New receipts should populate inference_attestation instead.
 	ProviderAttestation *AttestationInfo `json:"provider_attestation,omitempty"`
@@ -488,6 +554,8 @@ func ValidateReceipt(receipt any, opts ValidateOptions) []ValidationError {
 		requireExpiry = false
 		if r.IAT == 0 {
 			add("iat", "required field is empty")
+		} else if r.IAT < 0 {
+			add("iat", "must be a positive Unix timestamp")
 		} else {
 			issuedAt = time.Unix(r.IAT, 0).UTC().Format(time.RFC3339)
 		}
@@ -574,6 +642,9 @@ type Verifier struct {
 	opts       ValidateOptions
 	mu         sync.Mutex
 	jwks       *JWKS
+	// releaseRoot overrides the release-root key built into the attest SDK.
+	releaseRoot ed25519.PublicKey
+	strict      bool
 }
 
 // Option configures a Verifier.
@@ -620,64 +691,147 @@ type VerifyResult struct {
 	// Receipt is the parsed receipt (*ModelReceipt, *MessageReceipt, or
 	// *RouterReceipt for inference API compatibility payloads).
 	Receipt any
-	// ReceiptType is "model" or "message".
+	// ReceiptType is "model", "message" or "router".
 	ReceiptType string
 	// KeyID is the kid from the JWS header.
 	KeyID string
 	// RawPayload is the raw JSON bytes of the receipt payload.
 	RawPayload []byte
+	// Checks lists every verification step in the order it ran, with its
+	// outcome. It is also set when verification fails on a check.
+	Checks []Check
 }
 
-// VerifyEnvelope verifies a JWS envelope: fetches JWKS (if configured),
-// verifies the JWS signature, parses the receipt, and validates fields.
+// VerifyEnvelope verifies a receipt end to end:
+//
+//   - the ES256 signature, with the key from the configured JWKS or, when
+//     none is configured, from the receipt's trust bundle;
+//   - that the signing key is listed in that trust bundle;
+//   - the payload fields and timestamps;
+//   - the embedded trust bundle against the release-root key, the workload
+//     manifest against the bundle, and the hardware measurement against the
+//     bundle's allowlist;
+//   - the upstream attestation outcome frozen into the receipt.
+//
+// A malformed receipt or a bad signature returns a nil result. A failed
+// check returns the result, with every check listed, together with an
+// error. Checks the receipt carries no material for are reported as skipped
+// and only fail verification under WithStrict.
 func (v *Verifier) VerifyEnvelope(ctx context.Context, envelope *JWSEnvelope) (*VerifyResult, error) {
-	// 1. Extract kid from JWS header.
 	_, kid, err := JWSHeader(envelope.JWS)
 	if err != nil {
 		return nil, err
 	}
 
-	// 2. Get public key.
-	pub, err := v.resolveKey(ctx, kid)
-	if err != nil {
-		return nil, err
+	// The embedded trust bundle is verified on its own against the release
+	// root, so it can be read before the receipt signature is checked. That
+	// lets a receipt be verified with the key its bundle lists.
+	var (
+		bundle    *attest.TrustBundle
+		hopChecks []Check
+	)
+	if unverified, err := unverifiedPayload(envelope.JWS); err == nil {
+		if candidate, err := ParseReceipt(unverified); err == nil {
+			h, issuedAt := issuerHop(candidate)
+			bundle, hopChecks = v.checkHop(h, issuedAt)
+		}
 	}
 
-	// 3. Verify JWS signature and extract payload.
+	pub, keySource, err := v.signingKey(ctx, kid, bundle)
+	if err != nil {
+		// Without a JWKS the key has to come from the trust bundle, so a
+		// bundle that failed verification is the actual cause.
+		if errors.Is(err, ErrNoVerificationKey) {
+			for _, c := range hopChecks {
+				if c.Status == CheckFailed {
+					return nil, &CheckError{Check: c}
+				}
+			}
+		}
+		return nil, err
+	}
 	payload, err := VerifyJWS(pub, envelope.JWS)
 	if err != nil {
 		return nil, err
 	}
-
-	// 4. Parse receipt.
 	receipt, err := ParseReceipt(payload)
 	if err != nil {
 		return nil, err
 	}
 
-	// 5. Validate fields.
-	if errs := ValidateReceipt(receipt, v.opts); len(errs) > 0 {
-		// Return the first validation error.
-		return nil, &errs[0]
-	}
-
-	// 6. Determine receipt type.
-	rt := ""
+	result := &VerifyResult{Receipt: receipt, KeyID: kid, RawPayload: payload}
 	switch receipt.(type) {
 	case *ModelReceipt:
-		rt = ReceiptTypeModel
+		result.ReceiptType = ReceiptTypeModel
 	case *MessageReceipt:
-		rt = ReceiptTypeMessage
+		result.ReceiptType = ReceiptTypeMessage
 	case *RouterReceipt:
-		rt = ReceiptTypeMessage
+		result.ReceiptType = ReceiptTypeRouter
 	}
 
-	return &VerifyResult{
-		Receipt:     receipt,
-		ReceiptType: rt,
-		KeyID:       kid,
-		RawPayload:  payload,
-	}, nil
+	result.Checks = append(result.Checks,
+		Check{Name: CheckSignature, Status: CheckPassed, Detail: fmt.Sprintf("ES256 signature valid under key %q from the %s", kid, keySource)},
+		signingKeyCheck(bundle, kid, pub),
+	)
+
+	fieldErrs := append(ValidateReceipt(receipt, v.opts), consistencyErrors(receipt)...)
+	if len(fieldErrs) == 0 {
+		result.Checks = append(result.Checks, Check{Name: CheckPayload, Status: CheckPassed, Detail: "required fields present, timestamps valid"})
+	} else {
+		parts := make([]string, len(fieldErrs))
+		for i, e := range fieldErrs {
+			parts[i] = e.Field + ": " + e.Message
+		}
+		result.Checks = append(result.Checks, Check{Name: CheckPayload, Status: CheckFailed, Detail: strings.Join(parts, "; ")})
+	}
+
+	result.Checks = append(result.Checks, hopChecks...)
+	result.Checks = append(result.Checks, inferenceCheck(receipt))
+	if m, ok := receipt.(*MessageReceipt); ok {
+		_, issuedAt := issuerHop(receipt)
+		result.Checks = append(result.Checks, v.messageChecks(ctx, m, issuedAt)...)
+	}
+
+	if len(fieldErrs) > 0 {
+		return result, &fieldErrs[0]
+	}
+	for _, c := range result.Checks {
+		if c.Status == CheckFailed {
+			return result, &CheckError{Check: c}
+		}
+	}
+	if v.strict {
+		for _, c := range result.Checks {
+			if c.Status == CheckSkipped {
+				return result, &CheckError{Check: c}
+			}
+		}
+	}
+	return result, nil
+}
+
+// signingKey returns the key to verify the receipt signature with. A
+// configured JWKS takes precedence; otherwise the key comes from the
+// receipt's verified trust bundle.
+func (v *Verifier) signingKey(ctx context.Context, kid string, bundle *attest.TrustBundle) (*ecdsa.PublicKey, string, error) {
+	v.mu.Lock()
+	hasJWKS := v.jwksURL != "" || v.jwks != nil
+	v.mu.Unlock()
+	if hasJWKS {
+		pub, err := v.resolveKey(ctx, kid)
+		return pub, "JWKS", err
+	}
+	keys := bundleReceiptKeys(bundle)
+	if listed := keys.FindKey(kid); listed != nil {
+		pub, err := listed.PublicKey()
+		return pub, "trust bundle", err
+	}
+	if len(keys.Keys) > 0 {
+		// The bundle names the keys allowed to sign receipts and this one
+		// is not among them. That is a failure, not missing key material.
+		return nil, "", &CheckError{Check: Check{Name: CheckSigningKey, Status: CheckFailed, Detail: fmt.Sprintf("key %q is not among the receipt keys of trust bundle version %d", kid, bundle.Version)}}
+	}
+	return nil, "", ErrNoVerificationKey
 }
 
 // VerifyRaw parses a JWSEnvelope from raw JSON bytes and verifies it.

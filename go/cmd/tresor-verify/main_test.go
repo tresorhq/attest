@@ -168,7 +168,7 @@ func TestRunReceiptAcceptsAPIResponse(t *testing.T) {
 	stdout.Reset()
 	stderr.Reset()
 	exitCode = run([]string{"receipt", "--jwks-url", jwksServer.URL, "--measurement", "sha256:other", receiptPath}, &stdout, &stderr)
-	if exitCode != 1 || !strings.Contains(stderr.String(), "enclave_measurement") || stdout.Len() != 0 {
+	if exitCode != 1 || !strings.Contains(stderr.String(), "enclave_measurement") || !strings.Contains(stdout.String(), "FAIL  payload") {
 		t.Fatalf("mismatched measurement: exit %d, stdout=%q stderr=%q", exitCode, stdout.String(), stderr.String())
 	}
 }
@@ -244,8 +244,8 @@ func TestRunReceiptAcceptsRouterReceiptInferenceAttestation(t *testing.T) {
 	if strings.Contains(stdout.String(), "Warning:") {
 		t.Fatalf("stdout = %q, unexpected warning path", stdout.String())
 	}
-	if !strings.Contains(stdout.String(), "Receipt type:  message") {
-		t.Fatalf("stdout = %q, want message receipt type", stdout.String())
+	if !strings.Contains(stdout.String(), "Receipt type:  router") {
+		t.Fatalf("stdout = %q, want router receipt type", stdout.String())
 	}
 }
 func TestLoadReleaseRootKey(t *testing.T) {
@@ -286,5 +286,30 @@ func TestRunAttestRejectsNonHTTPTrustBundleURLFromEnvelope(t *testing.T) {
 		if exitCode != 1 || !strings.Contains(stderr.String(), "envelope trust_bundle_url") {
 			t.Errorf("%q: exit %d, stderr %q", location, exitCode, stderr.String())
 		}
+	}
+}
+
+func TestRunReceiptWithoutKeySourceFails(t *testing.T) {
+	pk, jwk := genCLIReceiptKey(t)
+	now := time.Now().UTC()
+	payload, _ := json.Marshal(receipts.ModelReceipt{
+		SchemaVersion:      receipts.SchemaVersion,
+		ReceiptType:        receipts.ReceiptTypeModel,
+		EnclaveMeasurement: "sha256:abc123",
+		PolicyHash:         "sha256:policy456",
+		SelectedModel:      receipts.ModelInfo{Provider: "p", ModelID: "m"},
+		IssuedAt:           now.Format(time.RFC3339),
+		ExpiresAt:          now.Add(5 * time.Minute).Format(time.RFC3339),
+	})
+	receiptPath := filepath.Join(t.TempDir(), "receipt.jws")
+	if err := os.WriteFile(receiptPath, []byte(signCLIReceiptJWS(t, pk, jwk.Kid, payload)), 0o600); err != nil {
+		t.Fatalf("write receipt: %v", err)
+	}
+
+	// No --jwks-url and no trust bundle in the receipt: nothing to verify with.
+	var stdout, stderr bytes.Buffer
+	exitCode := run([]string{"receipt", receiptPath}, &stdout, &stderr)
+	if exitCode != 1 || !strings.Contains(stderr.String(), "no key to verify the signature with") {
+		t.Fatalf("exit %d, stdout=%q stderr=%q", exitCode, stdout.String(), stderr.String())
 	}
 }
