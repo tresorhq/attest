@@ -103,9 +103,19 @@ class _VerificationCache:
             return any(k.host == host and k.port == port for k in self._live())
 
     def is_pinned(self, host: str | None, spki_hash: bytes) -> bool:
-        """Whether ``spki_hash`` is a verified, unexpired TLS key for ``host``."""
+        """Whether ``spki_hash`` is a verified, unexpired TLS key for ``host``.
+
+        The port is not part of the check: the TLS layer does not know it,
+        and a peer that completes a handshake with this key holds the very
+        key that was attested for the host.
+        """
         with self._lock:
             return any(k.host == host and k.spki_hash == spki_hash for k in self._live())
+
+    def knows_host(self, host: str, port: int) -> bool:
+        """Whether ``(host, port)`` was verified before, even if that expired."""
+        with self._lock:
+            return any(k.host == host and k.port == port for k in self._entries)
 
     def drop_host(self, host: str, port: int) -> None:
         with self._lock:
@@ -206,10 +216,18 @@ class _BaseAttested:
     ) -> None:
         self._release_root = load_release_root(release_root_pubkey)
         self._cache = cache or _VerificationCache()
+        # Set when a host's pins were dropped after a refused handshake.
+        self._repin_pending = False
 
     @property
     def cache(self) -> _VerificationCache:
         return self._cache
+
+    def _repinning(self, request: httpx.Request) -> bool:
+        host, port = request.url.host, request.url.port or 443
+        repinning = self._repin_pending or self._cache.knows_host(host, port)
+        self._repin_pending = False
+        return repinning
 
     @staticmethod
     def _spki_hash_from_response(response: httpx.Response) -> bytes:
@@ -367,10 +385,13 @@ class AttestedTransport(httpx.HTTPTransport, _BaseAttested):
         self.close()
 
     def _attest(self, request: httpx.Request) -> None:
-        # The pins are about to change. Idle request connections were opened
-        # under the old pins and would be reused without a new handshake, so
-        # drop them; the pool stays usable.
-        httpx.HTTPTransport.close(self)
+        # This host's pins are about to be replaced. Request connections to it
+        # were opened under the old pins and would be reused without a new
+        # handshake, so drop them; the pool stays usable. A host seen for the
+        # first time has no connections, and closing would only interrupt
+        # responses still streaming from other hosts.
+        if self._repinning(request):
+            httpx.HTTPTransport.close(self)
         env_resp = self._probe.handle_request(self._attestation_request(request))
         try:
             spki_hash = self._spki_hash_from_response(env_resp)
@@ -409,6 +430,7 @@ class AttestedTransport(httpx.HTTPTransport, _BaseAttested):
         # The handshake was refused before anything was sent: the host now
         # presents a key other than the verified one. Verify once more.
         self._cache.drop_host(host, port)
+        self._repin_pending = True
         self._attest(request)
         try:
             return super().handle_request(request)
@@ -454,7 +476,8 @@ class AsyncAttestedTransport(httpx.AsyncHTTPTransport, _BaseAttested):
 
     async def _attest(self, request: httpx.Request) -> None:
         # See AttestedTransport._attest.
-        await httpx.AsyncHTTPTransport.aclose(self)
+        if self._repinning(request):
+            await httpx.AsyncHTTPTransport.aclose(self)
         env_resp = await self._probe.handle_async_request(self._attestation_request(request))
         try:
             spki_hash = self._spki_hash_from_response(env_resp)
@@ -491,6 +514,7 @@ class AsyncAttestedTransport(httpx.AsyncHTTPTransport, _BaseAttested):
                 raise
 
         self._cache.drop_host(host, port)
+        self._repin_pending = True
         await self._attest(request)
         try:
             return await super().handle_async_request(request)

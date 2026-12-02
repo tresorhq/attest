@@ -275,11 +275,11 @@ describe("createAttestedFetch over real TLS", () => {
     await f.close();
   });
 
-  it("re-verifies and keeps working after its pins are dropped", async () => {
+  it("re-verifies and keeps working after its pins are gone", async () => {
     const release = await attestServer(server);
     const f = createAttestedFetch({ ca: server.ca, releaseRootPubKey: release.releaseRootPub });
     expect((await f(`${server.url}/v1/models`)).status).toBe(200);
-    f.cache.dropHost("localhost", Number(new URL(server.url).port)); // as when the bundle expires
+    f.cache.dropHost("localhost", Number(new URL(server.url).port));
     expect((await f(`${server.url}/v1/models`)).status).toBe(200);
     expect(server.received.filter((r) => r === "GET /attestation")).toHaveLength(2);
     await f.close();

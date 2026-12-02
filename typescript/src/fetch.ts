@@ -116,7 +116,18 @@ class VerificationCache {
     return this.live().some((k) => k.startsWith(`${host}:${port}:`));
   }
 
-  /** Whether `spki` is a verified, unexpired TLS key for `host`. */
+  /** Whether `host:port` was verified before, even if that has expired. */
+  knowsHost(host: string, port: number): boolean {
+    return [...this.entries.keys()].some((k) =>
+      k.startsWith(`${host}:${port}:`),
+    );
+  }
+
+  /**
+   * Whether `spki` is a verified, unexpired TLS key for `host`. The port is
+   * not part of the check: a peer that completes a handshake with this key
+   * holds the very key that was attested for the host.
+   */
   isPinned(host: string, spki: Uint8Array): boolean {
     const hex = Buffer.from(spki).toString("hex");
     return this.live().some(
@@ -140,6 +151,7 @@ export interface AttestedFetch {
 }
 
 const NULL_BODY_STATUS = new Set([101, 204, 205, 304]);
+const REDIRECT_STATUS = new Set([301, 302, 303, 307, 308]);
 
 /**
  * A `fetch` that sends through `agent`. The request is normalised with the
@@ -148,7 +160,6 @@ const NULL_BODY_STATUS = new Set([101, 204, 205, 304]);
  */
 function fetchThrough(currentAgent: () => Agent): typeof fetch {
   return async (input, init) => {
-    const agent = currentAgent();
     const req = new Request(input, init);
     const body = req.body === null ? undefined : await req.arrayBuffer();
     const headers: [string, string][] = [];
@@ -162,9 +173,12 @@ function fetchThrough(currentAgent: () => Agent): typeof fetch {
       redirect: "manual",
       integrity: req.integrity,
       signal: req.signal,
-      dispatcher: agent,
+      // Read now, not before the body was buffered: a re-verification may
+      // have replaced the pool in the meantime.
+      dispatcher: currentAgent(),
     });
-    if (req.redirect === "error" && resp.status >= 300 && resp.status < 400) {
+    if (req.redirect === "error" && REDIRECT_STATUS.has(resp.status)) {
+      await resp.body?.cancel();
       throw new TypeError(`unexpected redirect from ${req.url}`);
     }
     const out = new Response(
@@ -233,11 +247,17 @@ export function createAttestedFetch(
     pinnedFetch = fetchThrough(() => pinned as Agent);
   }
 
+  // Set when a host's pins were dropped after a refused handshake.
+  let repinPending = false;
+
   async function attest(url: URL, port: number): Promise<void> {
-    // The pins are about to change. Idle request connections were opened
-    // under the old pins and would be reused without a new handshake, so
-    // start a fresh pool and let the old one drain.
-    if (pinned) {
+    // This host's pins are about to be replaced. Request connections to it
+    // were opened under the old pins and would be reused without a new
+    // handshake, so start a fresh pool and let the old one drain. A host
+    // seen for the first time has no connections to retire.
+    const repinning = repinPending || cache.knowsHost(url.hostname, port);
+    repinPending = false;
+    if (pinned && repinning) {
       void pinned.close().catch(() => undefined);
       pinned = newPinnedAgent();
     }
@@ -279,6 +299,7 @@ export function createAttestedFetch(
       // The handshake was refused before anything was sent: the host now
       // presents a key other than the verified one. Verify once more.
       cache.dropHost(url.hostname, port);
+      repinPending = true;
       await attest(url, port);
       try {
         return await pinnedFetch(request);

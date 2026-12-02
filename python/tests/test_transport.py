@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import dataclasses
 import hashlib
 import json
 from datetime import datetime, timedelta, timezone
@@ -353,7 +354,14 @@ def test_reverification_drops_connections_opened_under_the_old_pins(  # type: ig
     monkeypatch.setattr(httpx.HTTPTransport, "close", recording_close)
     with httpx.Client(transport=transport) as client:
         assert client.get(f"{server.url}/v1/models").status_code == 200
-        transport.cache.clear()  # as when the bundle behind the pins expires
+        # As when the bundle behind the pins expires.
+        port = int(server.url.rsplit(":", 1)[1])
+        key = _CacheKey("localhost", port, bytes.fromhex(server.spki_hex))
+        stale = dataclasses.replace(
+            transport.cache.get(key),  # type: ignore[type-var]
+            bundle_valid_until=datetime.now(timezone.utc) - timedelta(seconds=1),
+        )
+        transport.cache.put(key, stale)
         closed.clear()
         assert client.get(f"{server.url}/v1/models").status_code == 200
     # The request pool was emptied before the new pins were set, and still works.
