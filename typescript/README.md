@@ -19,7 +19,10 @@ npm install @tresorhq/attest
 # or: pnpm add @tresorhq/attest
 ```
 
-Requires Node.js >= 20 for the default entry. ESM-only. The browser entry
+Requires Node.js >= 20.18.1 for the default entry. ESM-only. The default
+entry sends requests with [`undici`](https://github.com/nodejs/undici),
+which is what lets it check the TLS key of the connection your request
+uses. The browser entry
 uses the MIT-licensed `@peculiar/x509` for certificate parsing/verification;
 cryptographic operations use WebCrypto.
 
@@ -48,9 +51,31 @@ If verification fails (wrong measurement, expired bundle, MitM proxy,
 etc.) the call rejects with an `AttestationError` subclass before any
 application data is exchanged.
 
+## How the request is protected
+
+Verification runs **before** your request is sent. Your request then
+travels on a connection whose TLS handshake is checked against the
+verified key: a server presenting any other key is refused during the
+handshake, before a byte of the request is written. If the host's
+certificate rotates, the wrapper verifies once more.
+
+Options:
+
+- `releaseRootPubKey` — pin a different release-root key. Accepts a
+  `KeyObject`, the raw 32 bytes, or the contents of a key file (hex or
+  PEM), e.g. `readFileSync("release-root.pub")`.
+- `ca` — extra CA certificate(s) in PEM, for a deployment behind a
+  private CA.
+- `fetchImpl` — replaces the built-in transport. A custom implementation
+  cannot be pinned to the verified key, so this gives up the guarantee
+  above; it exists for tests.
+
+Request bodies are buffered in memory before sending. Call
+`attestedFetch.close()` to close idle connections when you are done.
+
 ## What is verified
 
-On the first request per `(host, TLS cert)`, the wrapper:
+Before the first request to a host, the wrapper:
 
 1. fetches `GET /attestation` from the host
 2. fetches the JWS at `trust_bundle_url`

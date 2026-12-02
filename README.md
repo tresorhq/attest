@@ -13,9 +13,9 @@ end of your TLS connection hasn't been swapped, patched, or proxied.
 
 | Path            | Distribution                             | Status |
 | --------------- | ---------------------------------------- | ------ |
-| [`go/`]         | `github.com/tresorhq/attest/go`          | alpha  |
-| [`python/`]     | PyPI `tresorhq-attest` (import `attest`) | alpha  |
-| [`typescript/`] | npm `@tresorhq/attest` (Node ≥ 20, ESM)  | alpha  |
+| [`go/`]         | `github.com/tresorhq/attest/go`          | 1.0 rc |
+| [`python/`]     | PyPI `tresorhq-attest` (import `attest`) | 1.0 rc |
+| [`typescript/`] | npm `@tresorhq/attest` (Node ≥ 20, ESM)  | 1.0 rc |
 
 [`go/`]: ./go
 [`python/`]: ./python

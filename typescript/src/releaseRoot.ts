@@ -6,7 +6,7 @@
  * preceded by `#` comment lines.
  */
 
-import { createPublicKey, type KeyObject } from "node:crypto";
+import { createPublicKey, KeyObject } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -38,7 +38,39 @@ export function parseReleaseRoot(text: string): KeyObject {
   return createPublicKey({ key: spki, format: "der", type: "spki" });
 }
 
-/** Load the bundled placeholder release-root key. */
+/**
+ * What callers may pass as a release-root key: a key object, the raw 32
+ * bytes, or the contents of a key file (hex or PEM).
+ */
+export type ReleaseRootInput = KeyObject | Uint8Array | string;
+
+/** Return `value` as a key object; `undefined` means the bundled key. */
+export function loadReleaseRoot(value?: ReleaseRootInput): KeyObject {
+  if (value === undefined) return loadBundledReleaseRoot();
+  if (value instanceof KeyObject) return value;
+  if (typeof value !== "string" && value.length === RAW_KEY_LEN) {
+    return parseReleaseRoot(Buffer.from(value).toString("hex"));
+  }
+  const text =
+    typeof value === "string" ? value : Buffer.from(value).toString("utf8");
+  if (!text.includes("-----BEGIN")) return parseReleaseRoot(text);
+  let key: KeyObject;
+  try {
+    key = createPublicKey(text);
+  } catch (e) {
+    throw new BundleMalformedError(
+      `release-root PEM: ${(e as Error).message}`,
+    );
+  }
+  if (key.asymmetricKeyType !== "ed25519") {
+    throw new BundleMalformedError(
+      "release-root PEM is not an Ed25519 public key",
+    );
+  }
+  return key;
+}
+
+/** Load the bundled release-root key. */
 export function loadBundledReleaseRoot(): KeyObject {
   const here = dirname(fileURLToPath(import.meta.url));
   // dist/ ships alongside data/. In source mode (vitest) we are in src/.

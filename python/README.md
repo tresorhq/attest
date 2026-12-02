@@ -45,9 +45,27 @@ If verification fails (wrong measurement, expired bundle, MitM proxy,
 etc.) the call raises an `AttestationError` subclass before any
 application data is exchanged.
 
+## How the request is protected
+
+Verification runs **before** your request is sent, on a separate
+connection. Your request then travels on a connection whose TLS handshake
+is checked against the verified key: a server presenting any other key is
+refused during the handshake, before a byte of the request is written. If
+the host's certificate rotates, the transport verifies once more.
+
+Options:
+
+- `release_root_pubkey` — pin a different release-root key. Accepts a
+  `cryptography` `Ed25519PublicKey`, the raw 32 bytes, or the contents of
+  a key file (hex or PEM), e.g. `Path("release-root.pub").read_bytes()`.
+- `ssl_context_factory` — a function returning a fresh `ssl.SSLContext`,
+  for a deployment behind a private CA:
+  `ssl_context_factory=lambda: ssl.create_default_context(cafile="ca.pem")`.
+  `verify=` is not accepted, because the transport needs two contexts.
+
 ## What is verified
 
-On the first request per `(host, TLS cert)`, the transport:
+Before the first request to a host, the transport:
 
 1. fetches `GET /attestation` from the host
 2. fetches the JWS at `trust_bundle_url`

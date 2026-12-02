@@ -66,7 +66,7 @@ from ._errors import (
     WorkloadManifestSignatureInvalidError,
     WorkloadManifestTagMismatchError,
 )
-from ._release_root import load_bundled_release_root, parse_release_root
+from ._release_root import load_bundled_release_root, load_release_root, parse_release_root
 from ._verify import VerifiedTuple, verify
 from .transport import AsyncAttestedTransport, AttestedTransport
 
@@ -118,7 +118,7 @@ def verify_envelope_json(
         f"(supported: {ENVELOPE_SCHEMA_V1!r}, {ENVELOPE_SCHEMA_V1_AZ_VTPM!r})"
     )
 
-__version__ = "0.1.0a1"
+__version__ = "1.0.0rc1"
 
 __all__ = [
     "ENVELOPE_SCHEMA_V1",
@@ -163,6 +163,7 @@ __all__ = [
     "WorkloadManifestTagMismatchError",
     "__version__",
     "load_bundled_release_root",
+    "load_release_root",
     "parse_release_root",
     "verify",
     "verify_az_vtpm",
