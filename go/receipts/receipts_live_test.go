@@ -127,8 +127,6 @@ func TestLiveVerifyModelJWS(t *testing.T) {
 }
 
 // TestLiveVerifierE2E uses the high-level Verifier to verify a model receipt.
-// After the enclave adopts receipt schema v1.0.0 (schema_version "1.0.0" and
-// receipt_type field), this test should pass cleanly.
 func TestLiveVerifierE2E(t *testing.T) {
 	skipUnlessLive(t)
 	liveJWKSURL, liveModelURL, _ := liveURLs(t)
@@ -145,14 +143,7 @@ func TestLiveVerifierE2E(t *testing.T) {
 
 	result, err := v.VerifyEnvelope(ctx, envelope)
 	if err != nil {
-		// If the live enclave has not yet been redeployed with the schema
-		// fix, the error is expected. Log it and skip rather than fail.
-		t.Logf("VerifyEnvelope error: %v", err)
-		t.Log("If the enclave is still running the old receipt format:")
-		t.Log("  - schema_version may be '1' instead of '1.0.0'")
-		t.Log("  - receipt_type field may be absent")
-		t.Skip("Skipping — redeploy enclave with receipt schema v1.0.0 to resolve")
-		return
+		t.Fatalf("VerifyEnvelope: %v", err)
 	}
 
 	t.Logf("Full verification succeeded: type=%s kid=%s", result.ReceiptType, result.KeyID)

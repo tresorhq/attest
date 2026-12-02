@@ -145,38 +145,10 @@ func cmdReceipt(args []string, stdout, stderr io.Writer) int {
 
 	v := receipts.NewVerifier(opts...)
 
-	// First, try the high-level Verify path.
 	result, err := v.VerifyRaw(ctx, data)
 	if err != nil {
-		// Fall back to JWS-only verification for live receipts that may
-		// not yet conform to receipt schema v1.0.0.
-		jwsResult, jwsErr := verifyJWSOnly(ctx, data, *jwksURL)
-		if jwsErr != nil {
-			// Both paths failed — report the original error.
-			fmt.Fprintf(stderr, "FAIL: %v\n", err)
-			return 1
-		}
-		// JWS verified but schema validation failed.
-		if *jsonOutput {
-			out := map[string]any{
-				"status":      "jws_verified",
-				"jws_kid":     jwsResult.kid,
-				"warning":     err.Error(),
-				"payload_len": len(jwsResult.payload),
-			}
-			enc := json.NewEncoder(stdout)
-			enc.SetIndent("", "  ")
-			enc.Encode(out)
-		} else {
-			fmt.Fprintln(stdout, "JWS signature: VERIFIED")
-			fmt.Fprintf(stdout, "Key ID:        %s\n", jwsResult.kid)
-			fmt.Fprintf(stdout, "Warning:       %v\n", err)
-			fmt.Fprintln(stdout, "")
-			fmt.Fprintln(stdout, "The JWS signature is valid, but receipt field validation")
-			fmt.Fprintln(stdout, "reported an issue. This may indicate the enclave has not")
-			fmt.Fprintln(stdout, "yet adopted receipt schema v1.0.0.")
-		}
-		return 0
+		fmt.Fprintf(stderr, "FAIL: %v\n", err)
+		return 1
 	}
 
 	// Full verification succeeded.
@@ -195,56 +167,6 @@ func cmdReceipt(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "Key ID:        %s\n", result.KeyID)
 	}
 	return 0
-}
-
-type jwsOnlyResult struct {
-	kid     string
-	payload []byte
-}
-
-func verifyJWSOnly(ctx context.Context, data []byte, jwksURL string) (*jwsOnlyResult, error) {
-	// Parse the JWS from the envelope.
-	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(data, &raw); err != nil {
-		return nil, err
-	}
-	jwsRaw, ok := raw["jws"]
-	if !ok {
-		return nil, fmt.Errorf("no 'jws' field in envelope")
-	}
-	var jws string
-	if err := json.Unmarshal(jwsRaw, &jws); err != nil {
-		return nil, err
-	}
-
-	// Get kid.
-	_, kid, err := receipts.JWSHeader(jws)
-	if err != nil {
-		return nil, err
-	}
-
-	// Fetch JWKS.
-	jwks, err := receipts.FetchJWKS(ctx, jwksURL, nil)
-	if err != nil {
-		return nil, err
-	}
-
-	jwk := jwks.FindKey(kid)
-	if jwk == nil {
-		return nil, fmt.Errorf("key %q not found in JWKS", kid)
-	}
-
-	pub, err := jwk.PublicKey()
-	if err != nil {
-		return nil, err
-	}
-
-	payload, err := receipts.VerifyJWS(pub, jws)
-	if err != nil {
-		return nil, err
-	}
-
-	return &jwsOnlyResult{kid: kid, payload: payload}, nil
 }
 
 func normalizeReceiptInput(data []byte) ([]byte, error) {

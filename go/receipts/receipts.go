@@ -27,8 +27,23 @@ import (
 	"time"
 )
 
-// Schema version implemented by this package.
+// SchemaVersion is the schema version this package writes in its own
+// fixtures. Verification accepts every 1.x.y version: minor and patch
+// releases only add fields.
 const SchemaVersion = "1.0.0"
+
+func supportedSchemaVersion(v string) bool {
+	parts := strings.Split(v, ".")
+	if len(parts) != 3 || parts[0] != "1" {
+		return false
+	}
+	for _, part := range parts[1:] {
+		if part == "" || strings.Trim(part, "0123456789") != "" {
+			return false
+		}
+	}
+	return true
+}
 
 // Receipt type discriminators.
 const (
@@ -493,8 +508,8 @@ func ValidateReceipt(receipt any, opts ValidateOptions) []ValidationError {
 		if requireSchema {
 			add("schema_version", "required field is empty")
 		}
-	} else if schemaVersion != SchemaVersion {
-		add("schema_version", fmt.Sprintf("unsupported version %q (expected %q)", schemaVersion, SchemaVersion))
+	} else if !supportedSchemaVersion(schemaVersion) {
+		add("schema_version", fmt.Sprintf("unsupported version %q (expected 1.x.y)", schemaVersion))
 	}
 
 	// Receipt type.

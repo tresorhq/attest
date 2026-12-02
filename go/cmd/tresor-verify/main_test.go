@@ -163,6 +163,14 @@ func TestRunReceiptAcceptsAPIResponse(t *testing.T) {
 	if !strings.Contains(stdout.String(), "Receipt type:  model") {
 		t.Fatalf("stdout = %q, want model receipt type", stdout.String())
 	}
+
+	// A validly signed receipt that fails a field check must not exit 0.
+	stdout.Reset()
+	stderr.Reset()
+	exitCode = run([]string{"receipt", "--jwks-url", jwksServer.URL, "--measurement", "sha256:other", receiptPath}, &stdout, &stderr)
+	if exitCode != 1 || !strings.Contains(stderr.String(), "enclave_measurement") || stdout.Len() != 0 {
+		t.Fatalf("mismatched measurement: exit %d, stdout=%q stderr=%q", exitCode, stdout.String(), stderr.String())
+	}
 }
 
 func TestRunReceiptAcceptsRouterReceiptInferenceAttestation(t *testing.T) {

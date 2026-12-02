@@ -572,18 +572,23 @@ func TestValidateMessageReceiptMissingDigests(t *testing.T) {
 	}
 }
 
-func TestValidateReceiptBadSchemaVersion(t *testing.T) {
-	r := testModelReceipt()
-	r.SchemaVersion = "2.0.0"
-	errs := ValidateReceipt(&r, ValidateOptions{})
-	found := false
-	for _, e := range errs {
-		if e.Field == "schema_version" {
-			found = true
-		}
+func TestValidateReceiptSchemaVersion(t *testing.T) {
+	cases := map[string]bool{
+		"1.0.0": true, "1.4.0": true, "1.12.3": true,
+		"2.0.0": false, "0.9.0": false, "1": false, "1.4": false, "1.x.0": false, "1.4.0-rc1": false,
 	}
-	if !found {
-		t.Fatal("expected schema_version error")
+	for version, want := range cases {
+		r := testModelReceipt()
+		r.SchemaVersion = version
+		accepted := true
+		for _, e := range ValidateReceipt(&r, ValidateOptions{}) {
+			if e.Field == "schema_version" {
+				accepted = false
+			}
+		}
+		if accepted != want {
+			t.Errorf("schema_version %q: accepted=%v, want %v", version, accepted, want)
+		}
 	}
 }
 
