@@ -335,6 +335,32 @@ def test_a_host_whose_key_changed_is_refused_in_the_handshake(  # type: ignore[n
     assert server.paths() == ["/attestation"]
 
 
+def test_reverification_drops_connections_opened_under_the_old_pins(  # type: ignore[no-untyped-def]
+    server, chain, manifest, bundle, monkeypatch
+) -> None:
+    _attest_server(server, chain, manifest, bundle)
+    transport = AttestedTransport(
+        release_root_pubkey=bundle.release_root_pubkey,
+        ssl_context_factory=server.ssl_context,
+    )
+    closed: list[bool] = []
+    real_close = httpx.HTTPTransport.close
+
+    def recording_close(self: httpx.HTTPTransport) -> None:
+        closed.append(self is transport)
+        real_close(self)
+
+    monkeypatch.setattr(httpx.HTTPTransport, "close", recording_close)
+    with httpx.Client(transport=transport) as client:
+        assert client.get(f"{server.url}/v1/models").status_code == 200
+        transport.cache.clear()  # as when the bundle behind the pins expires
+        closed.clear()
+        assert client.get(f"{server.url}/v1/models").status_code == 200
+    # The request pool was emptied before the new pins were set, and still works.
+    assert closed[0] is True
+    assert server.paths().count("/attestation") == 2
+
+
 def test_verify_accepts_a_ca_bundle_path(server, chain, manifest, bundle) -> None:  # type: ignore[no-untyped-def]
     _attest_server(server, chain, manifest, bundle)
     transport = AttestedTransport(

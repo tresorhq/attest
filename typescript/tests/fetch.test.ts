@@ -160,6 +160,8 @@ interface LocalServer {
   received: string[];
   bodies: string[];
   documents: Map<string, string>;
+  /** Path → `Location` of a 307 response. */
+  redirects: Map<string, string>;
   close(): Promise<void>;
 }
 
@@ -177,12 +179,19 @@ async function startServer(): Promise<LocalServer> {
     const received: string[] = [];
     const bodies: string[] = [];
     const documents = new Map<string, string>();
+    const redirects = new Map<string, string>();
     const server: Server = createServer({ cert, key }, (req, res) => {
       const chunks: Buffer[] = [];
       req.on("data", (c: Buffer) => chunks.push(c));
       req.on("end", () => {
         received.push(`${req.method} ${req.url}`);
         bodies.push(Buffer.concat(chunks).toString("utf8"));
+        const location = redirects.get(req.url ?? "");
+        if (location !== undefined) {
+          res.writeHead(307, { location, connection: "close" });
+          res.end();
+          return;
+        }
         const doc = documents.get(req.url ?? "");
         const known = doc !== undefined || (req.url ?? "").startsWith("/v1/");
         res.writeHead(known ? 200 : 404, { connection: "close" });
@@ -198,6 +207,7 @@ async function startServer(): Promise<LocalServer> {
       received,
       bodies,
       documents,
+      redirects,
       close: () => new Promise<void>((resolve) => { server.closeAllConnections(); server.close(() => resolve()); }),
     };
   } finally {
@@ -252,6 +262,26 @@ describe("createAttestedFetch over real TLS", () => {
       "GET /attestation", "GET /bundle", "POST /v1/chat/completions", "GET /v1/models",
     ]);
     expect(server.bodies[2]).toBe(SECRET);
+    await f.close();
+  });
+
+  it("does not follow a redirect", async () => {
+    const release = await attestServer(server);
+    server.redirects.set("/v1/moved", "http://example.invalid/elsewhere");
+    const f = createAttestedFetch({ ca: server.ca, releaseRootPubKey: release.releaseRootPub });
+    const resp = await f(`${server.url}/v1/moved`, post);
+    expect(resp.status).toBe(307);
+    await expect(f(`${server.url}/v1/moved`, { ...post, redirect: "error" })).rejects.toThrow(/redirect/);
+    await f.close();
+  });
+
+  it("re-verifies and keeps working after its pins are dropped", async () => {
+    const release = await attestServer(server);
+    const f = createAttestedFetch({ ca: server.ca, releaseRootPubKey: release.releaseRootPub });
+    expect((await f(`${server.url}/v1/models`)).status).toBe(200);
+    f.cache.dropHost("localhost", Number(new URL(server.url).port)); // as when the bundle expires
+    expect((await f(`${server.url}/v1/models`)).status).toBe(200);
+    expect(server.received.filter((r) => r === "GET /attestation")).toHaveLength(2);
     await f.close();
   });
 

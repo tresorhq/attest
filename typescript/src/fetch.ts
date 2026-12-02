@@ -146,20 +146,27 @@ const NULL_BODY_STATUS = new Set([101, 204, 205, 304]);
  * global `Request` and the result returned as a global `Response`, so
  * callers never see undici's own classes. Request bodies are buffered.
  */
-function fetchThrough(agent: Agent): typeof fetch {
+function fetchThrough(currentAgent: () => Agent): typeof fetch {
   return async (input, init) => {
+    const agent = currentAgent();
     const req = new Request(input, init);
     const body = req.body === null ? undefined : await req.arrayBuffer();
     const headers: [string, string][] = [];
     req.headers.forEach((value, name) => headers.push([name, value]));
+    // Redirects are never followed: the next hop could be another host, or
+    // plain HTTP, and would carry the request without having been verified.
     const resp = await undiciFetch(req.url, {
       method: req.method,
       headers,
       body: body === undefined ? null : new Uint8Array(body),
-      redirect: req.redirect,
+      redirect: "manual",
+      integrity: req.integrity,
       signal: req.signal,
       dispatcher: agent,
     });
+    if (req.redirect === "error" && resp.status >= 300 && resp.status < 400) {
+      throw new TypeError(`unexpected redirect from ${req.url}`);
+    }
     const out = new Response(
       NULL_BODY_STATUS.has(resp.status)
         ? null
@@ -193,16 +200,16 @@ export function createAttestedFetch(
   // Two connection pools: `probe` fetches the public attestation documents
   // and never carries caller data; `pinned` carries the caller's requests
   // and refuses, in the TLS handshake, any peer whose key is not verified.
-  const agents: Agent[] = [];
+  let probe: Agent | undefined;
+  let pinned: Agent | undefined;
   let probeFetch: typeof fetch;
   let pinnedFetch: typeof fetch;
-  if (opts.fetchImpl) {
-    probeFetch = pinnedFetch = opts.fetchImpl;
-  } else {
-    const probe = new Agent({ connect: { ca: opts.ca } });
-    const pinned = new Agent({
+  const newPinnedAgent = (): Agent =>
+    new Agent({
       connect: {
         ca: opts.ca,
+        // A resumed TLS session skips the identity check below.
+        maxCachedSessions: 0,
         checkServerIdentity: (host, cert) => {
           const nameError = checkServerIdentity(host, cert);
           if (nameError) return nameError;
@@ -217,12 +224,23 @@ export function createAttestedFetch(
         },
       },
     });
-    agents.push(probe, pinned);
-    probeFetch = fetchThrough(probe);
-    pinnedFetch = fetchThrough(pinned);
+  if (opts.fetchImpl) {
+    probeFetch = pinnedFetch = opts.fetchImpl;
+  } else {
+    const probeAgent = (probe = new Agent({ connect: { ca: opts.ca } }));
+    pinned = newPinnedAgent();
+    probeFetch = fetchThrough(() => probeAgent);
+    pinnedFetch = fetchThrough(() => pinned as Agent);
   }
 
   async function attest(url: URL, port: number): Promise<void> {
+    // The pins are about to change. Idle request connections were opened
+    // under the old pins and would be reused without a new handshake, so
+    // start a fresh pool and let the old one drain.
+    if (pinned) {
+      void pinned.close().catch(() => undefined);
+      pinned = newPinnedAgent();
+    }
     const spki = await extractSpki(url.hostname, port);
     const envelope = await fetchEnvelope(url, probeFetch);
     const bundleJws = await fetchBundle(envelope.trustBundleUrl, probeFetch);
@@ -276,7 +294,7 @@ export function createAttestedFetch(
     {
       cache,
       close: async () => {
-        await Promise.all(agents.map((a) => a.close()));
+        await Promise.all([probe?.close(), pinned?.close()]);
       },
     },
   );

@@ -363,7 +363,14 @@ class AttestedTransport(httpx.HTTPTransport, _BaseAttested):
         self._probe.close()
         super().close()
 
+    def __exit__(self, *exc_info: object) -> None:
+        self.close()
+
     def _attest(self, request: httpx.Request) -> None:
+        # The pins are about to change. Idle request connections were opened
+        # under the old pins and would be reused without a new handshake, so
+        # drop them; the pool stays usable.
+        httpx.HTTPTransport.close(self)
         env_resp = self._probe.handle_request(self._attestation_request(request))
         try:
             spki_hash = self._spki_hash_from_response(env_resp)
@@ -442,7 +449,12 @@ class AsyncAttestedTransport(httpx.AsyncHTTPTransport, _BaseAttested):
         await self._probe.aclose()
         await super().aclose()
 
+    async def __aexit__(self, *exc_info: object) -> None:
+        await self.aclose()
+
     async def _attest(self, request: httpx.Request) -> None:
+        # See AttestedTransport._attest.
+        await httpx.AsyncHTTPTransport.aclose(self)
         env_resp = await self._probe.handle_async_request(self._attestation_request(request))
         try:
             spki_hash = self._spki_hash_from_response(env_resp)

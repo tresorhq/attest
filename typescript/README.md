@@ -70,7 +70,9 @@ Options:
   cannot be pinned to the verified key, so this gives up the guarantee
   above; it exists for tests.
 
-Request bodies are buffered in memory before sending. Call
+Request bodies are buffered in memory before sending, and redirects are
+not followed: a 3xx response is returned as it is, because the next hop
+would not have been verified. Call
 `attestedFetch.close()` to close idle connections when you are done.
 
 ## What is verified
