@@ -213,7 +213,14 @@ export interface BuildBundleOptions {
   releaseRootPub?: KeyObject;
   /** If "sha256", emit a JWS that pre-hashes the signing input (spec §8b). */
   sigTransform?: "sha256";
+  /** Azure vTPM PCR policy; `null` omits it. Defaults to AZ_PCR_POLICY. */
+  allowedVtpmPcrs?: Record<string, string[]> | null;
 }
+
+/** PCR values the synthetic Azure vTPM quote carries (PCRs 0..2). */
+export const AZ_PCR_POLICY: Record<string, string[]> = Object.fromEntries(
+  [0, 1, 2].map((i) => [String(i), [Buffer.alloc(32, i).toString("hex")]]),
+);
 
 export function buildBundle(
   chain: SyntheticChain,
@@ -250,6 +257,9 @@ export function buildBundle(
     amd_root_ca_pem: opts.amdRootCaPem ?? chain.rootPem,
     receipt_jwks: { keys: [] },
   };
+  if (opts.allowedVtpmPcrs !== null) {
+    payload["allowed_vtpm_pcrs"] = opts.allowedVtpmPcrs ?? AZ_PCR_POLICY;
+  }
   const jws = signBundle(payload, privateKey, {
     sigTransform: opts.sigTransform,
   });

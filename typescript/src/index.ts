@@ -41,6 +41,7 @@ export {
   TCBBelowFloorError,
   TPMQuoteMalformedError,
   TPMQuotePCRDigestMismatchError,
+  TPMQuotePCRPolicyMismatchError,
   TPMQuoteQualifyingDataMismatchError,
   TPMQuoteSignatureInvalidError,
   VCEKChainInvalidError,

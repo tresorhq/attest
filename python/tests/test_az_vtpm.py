@@ -7,6 +7,7 @@ verifier code paths run end-to-end without any vendor evidence.
 from __future__ import annotations
 
 import base64
+import dataclasses
 import hashlib
 import json
 import struct
@@ -18,6 +19,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519, padding, rsa
 from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 
+import attest._az_vtpm as az_vtpm_module
 from attest import (
     AKBindingMismatchError,
     EnvelopeAzVTPM,
@@ -25,6 +27,7 @@ from attest import (
     RuntimeDataMalformedError,
     TPMQuoteMalformedError,
     TPMQuotePCRDigestMismatchError,
+    TPMQuotePCRPolicyMismatchError,
     TPMQuoteQualifyingDataMismatchError,
     TPMQuoteSignatureInvalidError,
     verify_az_vtpm,
@@ -38,6 +41,7 @@ from attest._az_vtpm import (
 from attest._bundle import sign_bundle
 from attest._snp import encode_report_signature
 from tests.conftest import (
+    AZ_PCR_POLICY,
     MEASUREMENT_HEX,
     SPKI_HEX,
     TRUST_BUNDLE_URL,
@@ -276,6 +280,56 @@ def test_verify_az_vtpm_accepts_delegated_manifest_key(
     assert out.workload_manifest.version == manifest.payload["version"]
 
 
+@pytest.mark.parametrize(
+    "policy",
+    [
+        None,  # bundle approves no PCR values at all
+        {**AZ_PCR_POLICY, "2": ["ff" * 32]},  # a quoted value is not approved
+        {k: v for k, v in AZ_PCR_POLICY.items() if k != "2"},  # a quoted PCR is unpinned
+        {**AZ_PCR_POLICY, "7": ["07" * 32]},  # a pinned PCR is not in the quote
+    ],
+)
+def test_verify_az_vtpm_rejects_unapproved_pcrs(
+    chain: SyntheticChain,
+    manifest: SyntheticManifest,
+    release_root_priv: ed25519.Ed25519PrivateKey,
+    policy: dict[str, list[str]] | None,
+) -> None:
+    bundle = build_bundle(
+        chain,
+        tag_hex=manifest.tag_hex,
+        release_root_priv=release_root_priv,
+        allowed_vtpm_pcrs=policy,
+    )
+    az = build_az_fixture(chain, manifest, bundle)
+    with pytest.raises(TPMQuotePCRPolicyMismatchError):
+        verify_az_vtpm(
+            EnvelopeAzVTPM.from_dict(az.envelope_dict),
+            bundle.jws,
+            bundle.release_root_pubkey,
+            az.spki_bytes,
+        )
+
+
+def test_verify_az_vtpm_rejects_selected_pcr_missing_from_envelope(
+    az: AzFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The quote selects a fourth PCR that neither the envelope nor the policy carries.
+    real = az_vtpm_module.parse_tpms_attest
+
+    def with_extra_selection(buf: bytes):  # type: ignore[no-untyped-def]
+        return dataclasses.replace(real(buf), pcr_indices=(0, 1, 2, 7))
+
+    monkeypatch.setattr(az_vtpm_module, "parse_tpms_attest", with_extra_selection)
+    with pytest.raises(TPMQuotePCRPolicyMismatchError):
+        verify_az_vtpm(
+            EnvelopeAzVTPM.from_dict(az.envelope_dict),
+            az.bundle.jws,
+            az.bundle.release_root_pubkey,
+            az.spki_bytes,
+        )
+
+
 # ── Unit tests for parsers ─────────────────────────────────────────────
 
 
@@ -314,6 +368,7 @@ def test_parse_tpms_attest_roundtrip() -> None:
     q = parse_tpms_attest(build_tpms_attest(extra, pcr))
     assert q.extra_data == extra
     assert q.pcr_digest == pcr
+    assert q.pcr_indices == (0, 1, 2)
 
 
 # ── Negative path checks ───────────────────────────────────────────────

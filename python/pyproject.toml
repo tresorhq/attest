@@ -67,6 +67,7 @@ include = [
 testpaths = ["tests"]
 pythonpath = ["."]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 filterwarnings = [
   "error",
   # AMD ARK certs use a zero serial number, which `cryptography` flags as

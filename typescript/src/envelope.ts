@@ -66,6 +66,11 @@ export interface TrustBundle {
    * then fall back to the release-root key (single-key model).
    */
   readonly delegatedKeys?: DelegatedKeys;
+  /**
+   * Approved Azure vTPM PCR values: PCR index -> allowed SHA-256 values.
+   * Required to verify a `v1.az-snp-vtpm` envelope; unused by `v1`.
+   */
+  readonly allowedVtpmPcrs?: Readonly<Record<number, readonly string[]>>;
 }
 
 /** An Ed25519 key delegated by the bundle's release-root key. */
@@ -200,8 +205,33 @@ export function parseTrustBundle(raw: unknown): TrustBundle {
         ? (r["receipt_jwks"] as Record<string, unknown>)
         : {},
     ...parseDelegatedKeys(r["delegated_keys"]),
+    ...parseAllowedVtpmPcrs(r["allowed_vtpm_pcrs"]),
   };
   return bundle;
+}
+
+function parseAllowedVtpmPcrs(raw: unknown): {
+  allowedVtpmPcrs?: Record<number, readonly string[]>;
+} {
+  if (raw === undefined || raw === null) return {};
+  if (typeof raw !== "object" || Array.isArray(raw)) {
+    throw new BundleMalformedError("allowed_vtpm_pcrs is not an object");
+  }
+  const allowedVtpmPcrs: Record<number, readonly string[]> = {};
+  for (const [index, values] of Object.entries(raw)) {
+    if (
+      !/^(?:[0-9]|1[0-9]|2[0-3])$/.test(index) ||
+      !Array.isArray(values) ||
+      values.length === 0 ||
+      !values.every((v) => typeof v === "string" && /^[0-9a-f]{64}$/.test(v))
+    ) {
+      throw new BundleMalformedError(
+        `allowed_vtpm_pcrs[${index}]: expected a PCR index 0..23 with a non-empty list of lowercase SHA-256 hex`,
+      );
+    }
+    allowedVtpmPcrs[Number(index)] = values as string[];
+  }
+  return { allowedVtpmPcrs };
 }
 
 function parseDelegatedKeys(raw: unknown): { delegatedKeys?: DelegatedKeys } {

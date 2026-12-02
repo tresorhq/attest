@@ -35,6 +35,7 @@ from ._errors import (
     TCBBelowFloorError,
     TPMQuoteMalformedError,
     TPMQuotePCRDigestMismatchError,
+    TPMQuotePCRPolicyMismatchError,
     TPMQuoteQualifyingDataMismatchError,
     TPMQuoteSignatureInvalidError,
     VCEKChainInvalidError,
@@ -49,6 +50,7 @@ _HCL_VAR_HEADER_SIZE = 12
 _HCL_INNER_TLV_HEADER_SIZE = 8
 _TPM_GENERATED = 0xFF544347
 _TPM_ST_ATTEST_QUOTE = 0x8018
+_TPM_ALG_SHA256 = 0x000B
 
 
 def verify_az_vtpm(
@@ -183,6 +185,22 @@ def verify_az_vtpm(
             f"REPORTED_TCB(boot_loader={tcb.boot_loader}, snp={tcb.snp}, "
             f"microcode={tcb.microcode}) below min_tcb"
         )
+    # The quote proves which PCR values the vTPM holds, not that they are
+    # acceptable: that is the bundle's decision, so it must approve them.
+    quoted_pcrs = dict(zip(quote.pcr_indices, envelope.tpm_quote.pcrs_sha256_hex, strict=False))
+    policy = bundle.allowed_vtpm_pcrs
+    if not policy:
+        raise TPMQuotePCRPolicyMismatchError(
+            "trust bundle carries no allowed_vtpm_pcrs to approve the quoted PCRs"
+        )
+    if (
+        len(quote.pcr_indices) != len(envelope.tpm_quote.pcrs_sha256_hex)
+        or set(policy) != set(quoted_pcrs)
+        or any(quoted_pcrs[i].lower() not in allowed for i, allowed in policy.items())
+    ):
+        raise TPMQuotePCRPolicyMismatchError(
+            "signed PCR selection/values are not approved by allowed_vtpm_pcrs"
+        )
     manifest_key = resolve_manifest_pubkey(bundle, release_root_pubkey)
     workload_manifest = verify_workload_manifest(
         envelope.workload_identity_manifest_jws,
@@ -307,6 +325,7 @@ def extract_ak_from_runtime_data(runtime_data: bytes) -> rsa.RSAPublicKey:
 class _TPMSAttest:
     extra_data: bytes
     pcr_digest: bytes
+    pcr_indices: tuple[int, ...]
 
 
 def parse_tpms_attest(buf: bytes) -> _TPMSAttest:
@@ -338,17 +357,21 @@ def parse_tpms_attest(buf: bytes) -> _TPMSAttest:
         extra_data = r.tpm2b()
         r.skip(17)  # clockInfo
         r.u64()     # firmwareVersion
-        count = r.u32()
-        if count > 8:
-            raise TPMQuoteMalformedError(f"pcrSelect count={count} implausible")
-        for _ in range(count):
-            r.u16()         # hash algorithm
-            sz = r.u8()     # sizeOfSelect
-            r.skip(sz)      # mask bytes
+        if r.u32() != 1 or r.u16() != _TPM_ALG_SHA256 or r.u8() != 3:
+            raise TPMQuoteMalformedError(
+                "expected one SHA-256 PCR bank with 24-bit selection"
+            )
+        r.skip(3)
+        mask = r.buf[r.pos - 3 : r.pos]
+        pcr_indices = tuple(i for i in range(24) if mask[i >> 3] & (1 << (i % 8)))
         pcr_digest = r.tpm2b()
     except _BEReadShort as exc:
         raise TPMQuoteMalformedError(str(exc)) from exc
-    return _TPMSAttest(extra_data=bytes(extra_data), pcr_digest=bytes(pcr_digest))
+    return _TPMSAttest(
+        extra_data=bytes(extra_data),
+        pcr_digest=bytes(pcr_digest),
+        pcr_indices=pcr_indices,
+    )
 
 
 # ── helpers ───────────────────────────────────────────────────────────
