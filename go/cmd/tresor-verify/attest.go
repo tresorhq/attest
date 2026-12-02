@@ -81,13 +81,19 @@ func cmdAttest(args []string, stdout, stderr io.Writer) int {
 	}
 
 	// Step 1: fetch trust bundle JWS.
-	bundleURL := envelopeMeta.TrustBundleURL
-	if *bundleURLFlag != "" {
-		bundleURL = *bundleURLFlag
-	}
+	bundleURL := *bundleURLFlag
 	if bundleURL == "" {
-		fmt.Fprintln(stderr, "error: no trust_bundle_url in envelope and --trust-bundle not set")
-		return 1
+		if envelopeMeta.TrustBundleURL == "" {
+			fmt.Fprintln(stderr, "error: no trust_bundle_url in envelope and --trust-bundle not set")
+			return 1
+		}
+		// The envelope is not verified yet, so its trust_bundle_url must not
+		// be able to name a local file or stdin.
+		if err := requireHTTPURL(envelopeMeta.TrustBundleURL); err != nil {
+			fmt.Fprintf(stderr, "error: envelope trust_bundle_url: %v\n", err)
+			return 1
+		}
+		bundleURL = envelopeMeta.TrustBundleURL
 	}
 	bundleJWS, err := loadInput(ctx, bundleURL)
 	if err != nil {
@@ -188,6 +194,17 @@ func liveTLSSPKI(ctx context.Context, endpoint string) ([]byte, error) {
 	leaf := state.PeerCertificates[0]
 	sum := sha256.Sum256(leaf.RawSubjectPublicKeyInfo)
 	return sum[:], nil
+}
+
+func requireHTTPURL(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return err
+	}
+	if (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+		return fmt.Errorf("%q is not an absolute http(s) URL", raw)
+	}
+	return nil
 }
 
 func joinURL(base, path string) (string, error) {

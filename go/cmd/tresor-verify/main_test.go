@@ -266,3 +266,17 @@ func TestLoadReleaseRootKey(t *testing.T) {
 		}
 	}
 }
+
+func TestRunAttestRejectsNonHTTPTrustBundleURLFromEnvelope(t *testing.T) {
+	for _, location := range []string{"/dev/zero", "-", "file:///etc/hosts", "HTTPS:relative"} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			json.NewEncoder(w).Encode(map[string]string{"trust_bundle_url": location})
+		}))
+		var stdout, stderr bytes.Buffer
+		exitCode := run([]string{"attest", "--url", srv.URL}, &stdout, &stderr)
+		srv.Close()
+		if exitCode != 1 || !strings.Contains(stderr.String(), "envelope trust_bundle_url") {
+			t.Errorf("%q: exit %d, stderr %q", location, exitCode, stderr.String())
+		}
+	}
+}
