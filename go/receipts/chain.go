@@ -36,6 +36,7 @@ const (
 	CheckTrustBundle          = "trust bundle"
 	CheckWorkloadManifest     = "workload manifest"
 	CheckMeasurement          = "measurement"
+	CheckAttestation          = "attestation"
 	CheckInferenceAttestation = "inference attestation"
 	CheckProcessingSteps      = "processing steps"
 	CheckRouterReceipt        = "router receipt"
@@ -89,6 +90,9 @@ type hop struct {
 	// workload is the workload name the receipt claims for this hop, or ""
 	// when the receipt does not state one.
 	workload string
+	// recordedUnverified is set when the receipt itself records that this
+	// hop's attestation did not verify when the receipt was issued.
+	recordedUnverified bool
 }
 
 func (v *Verifier) releaseRootKey() (ed25519.PublicKey, error) {
@@ -116,6 +120,10 @@ func (v *Verifier) checkHop(h hop, issuedAt time.Time) (*attest.TrustBundle, []C
 	)
 	add := func(name string, status CheckStatus, format string, args ...any) {
 		checks = append(checks, Check{Name: name, Status: status, Detail: fmt.Sprintf(format, args...)})
+	}
+
+	if h.recordedUnverified {
+		add(h.prefix+CheckAttestation, CheckFailed, "the receipt records this hop as not verified when it was issued")
 	}
 
 	if h.bundleJWS == "" {
@@ -178,7 +186,7 @@ func issuerHop(receipt any) (hop, time.Time) {
 		return hop{bundleJWS: r.TrustBundleJWS, manifestJWS: r.WorkloadIdentityManifestJWS, tag: r.WorkloadIdentityTag, measurement: r.EnclaveMeasurement, workload: r.Workload}, t
 	case *RouterReceipt:
 		var t time.Time
-		if r.IAT > 0 {
+		if r.IAT != 0 {
 			t = time.Unix(r.IAT, 0).UTC()
 		}
 		if r.RouterAttestation == nil {
@@ -190,7 +198,7 @@ func issuerHop(receipt any) (hop, time.Time) {
 }
 
 func attestationHop(prefix string, a *AttestationInfo) hop {
-	return hop{prefix: prefix, bundleJWS: a.TrustBundleJWS, manifestJWS: a.WorkloadIdentityManifestJWS, tag: a.WorkloadIdentityTag, measurement: a.Measurement}
+	return hop{prefix: prefix, bundleJWS: a.TrustBundleJWS, manifestJWS: a.WorkloadIdentityManifestJWS, tag: a.WorkloadIdentityTag, measurement: a.Measurement, recordedUnverified: !a.Verified}
 }
 
 // bundleReceiptKeys returns the receipt keys a verified bundle lists.
@@ -314,25 +322,34 @@ func consistencyErrors(receipt any) []ValidationError {
 // the per-step outcomes, and an embedded router receipt.
 func (v *Verifier) messageChecks(ctx context.Context, r *MessageReceipt, issuedAt time.Time) []Check {
 	var checks []Check
-	if r.RouterAttestation != nil {
+	switch {
+	case r.RouterAttestation != nil:
 		_, hopChecks := v.checkHop(attestationHop("router ", r.RouterAttestation), issuedAt)
 		checks = append(checks, hopChecks...)
+	case r.RouterReceipt == "":
+		// Neither source of router evidence: report the hop as unverified
+		// so strict mode can reject the receipt.
+		_, hopChecks := v.checkHop(hop{prefix: "router "}, issuedAt)
+		checks = append(checks, hopChecks...)
 	}
-	if len(r.ProcessingSteps) > 0 {
-		var unverified []string
-		for _, step := range r.ProcessingSteps {
-			if !step.Verified {
-				unverified = append(unverified, step.Role)
-			}
-		}
-		if len(unverified) == 0 {
-			checks = append(checks, Check{Name: CheckProcessingSteps, Status: CheckPassed, Detail: fmt.Sprintf("all %d steps were verified when the receipt was issued", len(r.ProcessingSteps))})
-		} else {
-			checks = append(checks, Check{Name: CheckProcessingSteps, Status: CheckFailed, Detail: fmt.Sprintf("not verified: %s", strings.Join(unverified, ", "))})
+
+	var unverified []string
+	for _, step := range r.ProcessingSteps {
+		if !step.Verified {
+			unverified = append(unverified, step.Role)
 		}
 	}
+	switch {
+	case len(r.ProcessingSteps) == 0:
+		checks = append(checks, Check{Name: CheckProcessingSteps, Status: CheckSkipped, Detail: "receipt lists no processing steps"})
+	case len(unverified) > 0:
+		checks = append(checks, Check{Name: CheckProcessingSteps, Status: CheckFailed, Detail: fmt.Sprintf("not verified: %s", strings.Join(unverified, ", "))})
+	default:
+		checks = append(checks, Check{Name: CheckProcessingSteps, Status: CheckPassed, Detail: fmt.Sprintf("all %d steps were verified when the receipt was issued", len(r.ProcessingSteps))})
+	}
+
 	if r.RouterReceipt != "" {
-		checks = append(checks, v.embeddedRouterReceiptCheck(ctx, r.RouterReceipt))
+		checks = append(checks, v.embeddedRouterReceiptCheck(ctx, r.RouterReceipt, r.RouterReceiptID))
 	}
 	return checks
 }
@@ -340,22 +357,46 @@ func (v *Verifier) messageChecks(ctx context.Context, r *MessageReceipt, issuedA
 // embeddedRouterReceiptCheck verifies a router receipt carried inside a
 // message receipt. Only the embedded receipt's own trust bundle can supply
 // its key: the configured JWKS belongs to the outer receipt's signer.
-func (v *Verifier) embeddedRouterReceiptCheck(ctx context.Context, jws string) Check {
+func (v *Verifier) embeddedRouterReceiptCheck(ctx context.Context, jws, expectedID string) Check {
+	c := Check{Name: CheckRouterReceipt, Status: CheckFailed}
+
+	// Only a router receipt is accepted here. Checking the type before
+	// verifying also means verification never nests further: a router
+	// receipt cannot embed another receipt.
+	payload, err := unverifiedPayload(jws)
+	if err != nil {
+		c.Detail = err.Error()
+		return c
+	}
+	parsed, err := ParseReceipt(payload)
+	if err != nil {
+		c.Detail = err.Error()
+		return c
+	}
+	router, ok := parsed.(*RouterReceipt)
+	if !ok {
+		c.Detail = "the embedded receipt is not a router receipt"
+		return c
+	}
+	if expectedID != "" && router.JTI != expectedID {
+		c.Detail = fmt.Sprintf("embedded receipt %q is not the router receipt %q this receipt refers to", router.JTI, expectedID)
+		return c
+	}
+
 	inner := &Verifier{
 		httpClient:  v.httpClient,
 		opts:        ValidateOptions{ClockSkew: v.opts.ClockSkew, Now: v.opts.Now},
 		releaseRoot: v.releaseRoot,
 		strict:      v.strict,
 	}
-	c := Check{Name: CheckRouterReceipt}
 	result, err := inner.VerifyEnvelope(ctx, &JWSEnvelope{JWS: jws})
 	switch {
 	case errors.Is(err, ErrNoVerificationKey):
 		c.Status, c.Detail = CheckSkipped, "its trust bundle does not list the key that signed it"
 	case err != nil:
-		c.Status, c.Detail = CheckFailed, err.Error()
+		c.Detail = err.Error()
 	default:
-		c.Status, c.Detail = CheckPassed, fmt.Sprintf("signed by %q, %d checks passed", result.KeyID, countStatus(result.Checks, CheckPassed))
+		c.Status, c.Detail = CheckPassed, fmt.Sprintf("%q signed by %q, %d checks passed", router.JTI, result.KeyID, countStatus(result.Checks, CheckPassed))
 	}
 	return c
 }

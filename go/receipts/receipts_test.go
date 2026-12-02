@@ -102,6 +102,7 @@ func testRouterReceipt() RouterReceipt {
 		RouterAttestation: &AttestationInfo{
 			TEE:         "sev-snp",
 			Measurement: "sha256:abc123",
+			Verified:    true,
 		},
 		InferenceAttestation: &AttestationInfo{
 			Provider: "tinfoil",

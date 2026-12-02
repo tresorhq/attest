@@ -202,6 +202,12 @@ func TestVerifierChainFailures(t *testing.T) {
 		{"inference hop not verified", func(_ *testing.T, _ *chain, r *RouterReceipt) {
 			r.InferenceAttestation.Verified = false
 		}, CheckInferenceAttestation},
+		{"router hop recorded as not verified", func(_ *testing.T, _ *chain, r *RouterReceipt) {
+			r.RouterAttestation.Verified = false
+		}, CheckAttestation},
+		{"negative iat", func(_ *testing.T, _ *chain, r *RouterReceipt) {
+			r.IAT = -1
+		}, CheckPayload},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -213,9 +219,8 @@ func TestVerifierChainFailures(t *testing.T) {
 			v.SetJWKS(&JWKS{Keys: []JWK{*c.jwk}})
 			result, err := v.VerifyEnvelope(context.Background(), c.sign(t, receipt))
 
-			var checkErr *CheckError
-			if !errors.As(err, &checkErr) || checkErr.Check.Name != tc.failed {
-				t.Fatalf("err = %v, want a failed %q check", err, tc.failed)
+			if err == nil {
+				t.Fatalf("verification passed, want a failed %q check", tc.failed)
 			}
 			if result == nil || checkByName(t, result, tc.failed).Status != CheckFailed {
 				t.Fatalf("result does not report %q as failed: %+v", tc.failed, result)
@@ -271,6 +276,15 @@ func TestVerifierNeedsAKeySource(t *testing.T) {
 		t.Fatalf("err = %v, want ErrNoVerificationKey", err)
 	}
 
+	// A bundle that fails verification is reported as that, not as a
+	// missing key, so callers cannot mistake it for absent evidence.
+	otherRoot, _, _ := ed25519.GenerateKey(rand.Reader)
+	_, err = NewVerifier(WithReleaseRoot(otherRoot)).VerifyEnvelope(context.Background(), c.sign(t, newChain(t, "router").routerReceipt(t)))
+	var checkErr *CheckError
+	if errors.Is(err, ErrNoVerificationKey) || !errors.As(err, &checkErr) || checkErr.Check.Name != CheckTrustBundle {
+		t.Fatalf("err = %v, want the failed trust bundle check", err)
+	}
+
 	// With a JWKS the receipt verifies, and the unanchored key is reported.
 	v := NewVerifier(WithReleaseRoot(c.rootPub))
 	v.SetJWKS(&JWKS{Keys: []JWK{*c.jwk}})
@@ -319,6 +333,7 @@ func TestVerifierMessageReceiptHops(t *testing.T) {
 		CheckProcessingSteps:         func(r *MessageReceipt) { r.ProcessingSteps[0].Verified = false },
 		"router " + CheckMeasurement: func(r *MessageReceipt) { r.RouterAttestation.Measurement = strings.Repeat("00", 48) },
 		CheckRouterReceipt:           func(r *MessageReceipt) { r.RouterReceipt = r.RouterReceipt[:len(r.RouterReceipt)-4] + "AAAA" },
+		"router " + CheckAttestation: func(r *MessageReceipt) { r.RouterAttestation.Verified = false },
 		CheckPayload:                 func(r *MessageReceipt) { r.TresorAttestation = map[string]any{"measurement": "other"} },
 	} {
 		receipt := base()
@@ -326,6 +341,54 @@ func TestVerifierMessageReceiptHops(t *testing.T) {
 		result, err := v.VerifyEnvelope(context.Background(), orchestrator.sign(t, receipt))
 		if err == nil || result == nil || checkByName(t, result, name).Status != CheckFailed {
 			t.Errorf("%s: err = %v, want that check to fail", name, err)
+		}
+	}
+}
+
+func TestVerifierEmbeddedRouterReceiptMustBeTheReferencedRouterReceipt(t *testing.T) {
+	orchestrator := newChain(t, "orchestrator")
+	router := newChain(t, "router")
+	router.rootPub, router.rootPriv = orchestrator.rootPub, orchestrator.rootPriv
+
+	message := func() *MessageReceipt {
+		r := testMessageReceipt()
+		r.EnclaveMeasurement = chainMeasurement
+		r.Workload = "orchestrator"
+		r.WorkloadIdentityTag = orchestrator.tag
+		r.WorkloadIdentityManifestJWS = orchestrator.manifestJWS
+		r.TrustBundleJWS = orchestrator.bundleJWS(t)
+		r.RouterReceipt = router.sign(t, router.routerReceipt(t)).JWS
+		return &r
+	}
+	v := NewVerifier(WithReleaseRoot(orchestrator.rootPub))
+
+	for name, mutate := range map[string]func(*MessageReceipt){
+		"another receipt id":   func(r *MessageReceipt) { r.RouterReceiptID = "rec_other" },
+		"not a router receipt": func(r *MessageReceipt) { r.RouterReceipt = orchestrator.sign(t, orchestrator.modelReceipt(t)).JWS },
+		"bundle of another root": func(r *MessageReceipt) {
+			foreign := newChain(t, "router")
+			r.RouterReceipt = foreign.sign(t, foreign.routerReceipt(t)).JWS
+		},
+	} {
+		receipt := message()
+		mutate(receipt)
+		result, err := v.VerifyEnvelope(context.Background(), orchestrator.sign(t, receipt))
+		if err == nil || result == nil || checkByName(t, result, CheckRouterReceipt).Status != CheckFailed {
+			t.Errorf("%s: err = %v, want the router receipt check to fail", name, err)
+		}
+	}
+
+	// A message receipt with no router evidence and no steps passes only
+	// when skipped checks are tolerated.
+	bare := message()
+	bare.RouterReceipt = ""
+	result, err := v.VerifyEnvelope(context.Background(), orchestrator.sign(t, bare))
+	if err != nil {
+		t.Fatalf("lenient VerifyEnvelope: %v", err)
+	}
+	for _, name := range []string{"router " + CheckTrustBundle, CheckProcessingSteps} {
+		if got := checkByName(t, result, name).Status; got != CheckSkipped {
+			t.Errorf("%s = %s, want skipped", name, got)
 		}
 	}
 }

@@ -554,6 +554,8 @@ func ValidateReceipt(receipt any, opts ValidateOptions) []ValidationError {
 		requireExpiry = false
 		if r.IAT == 0 {
 			add("iat", "required field is empty")
+		} else if r.IAT < 0 {
+			add("iat", "must be a positive Unix timestamp")
 		} else {
 			issuedAt = time.Unix(r.IAT, 0).UTC().Format(time.RFC3339)
 		}
@@ -742,7 +744,7 @@ func (v *Verifier) VerifyEnvelope(ctx context.Context, envelope *JWSEnvelope) (*
 		if errors.Is(err, ErrNoVerificationKey) {
 			for _, c := range hopChecks {
 				if c.Status == CheckFailed {
-					return nil, fmt.Errorf("%w: %s: %s", ErrNoVerificationKey, c.Name, c.Detail)
+					return nil, &CheckError{Check: c}
 				}
 			}
 		}
