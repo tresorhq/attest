@@ -58,10 +58,11 @@ Options:
 - `release_root_pubkey` — pin a different release-root key. Accepts a
   `cryptography` `Ed25519PublicKey`, the raw 32 bytes, or the contents of
   a key file (hex or PEM), e.g. `Path("release-root.pub").read_bytes()`.
+- `verify` — `True` (default) or the path of a CA bundle, for a deployment
+  behind a private CA. An `SSLContext` or `False` is refused: the transport
+  needs two contexts and must be able to check the peer key.
 - `ssl_context_factory` — a function returning a fresh `ssl.SSLContext`,
-  for a deployment behind a private CA:
-  `ssl_context_factory=lambda: ssl.create_default_context(cafile="ca.pem")`.
-  `verify=` is not accepted, because the transport needs two contexts.
+  for TLS settings `verify` cannot express.
 
 ## What is verified
 

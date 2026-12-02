@@ -172,18 +172,26 @@ def _split_ssl_kwargs(
 ) -> tuple[ssl.SSLContext, ssl.SSLContext]:
     """Return ``(probe_context, pinned_context)`` for a new transport.
 
-    The two connections need separate contexts, so a ready-made
-    ``SSLContext`` cannot be accepted through ``verify``.
+    The two connection pools need a context each, so a ready-made
+    ``SSLContext`` cannot be accepted through ``verify``; a CA bundle path
+    can, and anything else goes through ``ssl_context_factory``.
     """
-    if "verify" in httpx_kwargs:
-        raise TypeError(
-            "AttestedTransport does not accept 'verify'; pass "
-            "ssl_context_factory=lambda: ssl.create_default_context(cafile=...) "
-            "to trust a private CA"
-        )
-    factory: Callable[[], ssl.SSLContext] = (
-        httpx_kwargs.pop("ssl_context_factory", None) or httpx.create_ssl_context
-    )
+    verify = httpx_kwargs.pop("verify", True)
+    factory: Callable[[], ssl.SSLContext] | None = httpx_kwargs.pop("ssl_context_factory", None)
+    if factory is None:
+        if isinstance(verify, str):
+            ca_file = verify
+
+            def factory() -> ssl.SSLContext:
+                return ssl.create_default_context(cafile=ca_file)
+
+        elif verify is True:
+            factory = httpx.create_ssl_context
+        else:
+            raise TypeError(
+                "AttestedTransport accepts verify=True or a CA bundle path; for anything "
+                "else pass ssl_context_factory=<function returning a new ssl.SSLContext>"
+            )
     return factory(), factory()
 
 
@@ -309,9 +317,11 @@ _INIT_ARGS_DOC = """
             uses the key shipped with this version of the package.
         cache: Inject a custom :class:`_VerificationCache`; mainly useful
             for tests.
+        verify: ``True`` (default) or the path of a CA bundle to trust
+            instead of the public CAs. An ``SSLContext`` or ``False`` is
+            refused.
         ssl_context_factory: Returns a fresh ``ssl.SSLContext``; called twice.
-            Use it to trust a private CA. Defaults to
-            ``httpx.create_ssl_context``. ``verify`` is not accepted.
+            For TLS settings ``verify`` cannot express.
         **httpx_kwargs: Forwarded to the underlying ``httpx`` transport.
 """
 

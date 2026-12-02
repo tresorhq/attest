@@ -335,9 +335,21 @@ def test_a_host_whose_key_changed_is_refused_in_the_handshake(  # type: ignore[n
     assert server.paths() == ["/attestation"]
 
 
-def test_verify_kwarg_is_refused() -> None:
-    with pytest.raises(TypeError, match="ssl_context_factory"):
-        AttestedTransport(verify=False)
+def test_verify_accepts_a_ca_bundle_path(server, chain, manifest, bundle) -> None:  # type: ignore[no-untyped-def]
+    _attest_server(server, chain, manifest, bundle)
+    transport = AttestedTransport(
+        release_root_pubkey=bundle.release_root_pubkey, verify=server.ca_file
+    )
+    with httpx.Client(transport=transport) as client:
+        assert client.get(f"{server.url}/v1/models").status_code == 200
+
+
+def test_verify_refuses_values_that_cannot_be_pinned() -> None:
+    import ssl
+
+    for value in (False, ssl.create_default_context()):
+        with pytest.raises(TypeError, match="ssl_context_factory"):
+            AttestedTransport(verify=value)
 
 
 async def test_async_a_host_whose_key_changed_is_refused_in_the_handshake(  # type: ignore[no-untyped-def]
