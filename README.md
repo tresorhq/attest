@@ -21,6 +21,9 @@ end of your TLS connection hasn't been swapped, patched, or proxied.
 [`python/`]: ./python
 [`typescript/`]: ./typescript
 
+The Go module also ships the `tresor-verify` command-line tool; see
+[`go/README.md`](./go/README.md#tresor-verify-cli).
+
 ## License
 
 [Apache-2.0](LICENSE).

@@ -153,7 +153,8 @@ go mod tidy
 go vet ./...
 go test -count=1 ./...
 
-# 2. Tag + push. There's no version file to bump.
+# 2. Bump `version` in go/cmd/tresor-verify/main.go to match the tag; it is
+#    what `tresor-verify version` prints. Then tag + push.
 cd ..
 git tag go/v0.X.Y
 git push origin go/v0.X.Y
