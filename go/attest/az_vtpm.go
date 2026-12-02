@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"math/big"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -465,6 +466,19 @@ func parseTPMSAttest(buf []byte) (*tpmsAttest, error) {
 func verifyPCRPolicy(policy map[string][]string, indices []int, pcrsHex []string) error {
 	if len(policy) == 0 {
 		return fmt.Errorf("%w: trust bundle carries no allowed_vtpm_pcrs", ErrTPMQuotePCRPolicyMismatch)
+	}
+	// The Python and Node verifiers refuse a malformed policy outright; one
+	// approved value next to a malformed one must not pass here either.
+	for index, values := range policy {
+		n, err := strconv.Atoi(index)
+		if err != nil || n < 0 || n > 23 || strconv.Itoa(n) != index || len(values) == 0 {
+			return fmt.Errorf("%w: allowed_vtpm_pcrs[%q] is not a PCR index 0..23 with values", ErrTPMQuotePCRPolicyMismatch, index)
+		}
+		for _, v := range values {
+			if raw, err := hex.DecodeString(v); err != nil || len(raw) != sha256.Size || strings.ToLower(v) != v {
+				return fmt.Errorf("%w: allowed_vtpm_pcrs[%s] holds a value that is not lowercase SHA-256 hex", ErrTPMQuotePCRPolicyMismatch, index)
+			}
+		}
 	}
 	if len(indices) != len(pcrsHex) || len(policy) != len(indices) {
 		return fmt.Errorf("%w: policy pins %d PCRs, quote selects %d, envelope carries %d",

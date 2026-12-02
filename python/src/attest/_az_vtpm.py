@@ -194,7 +194,7 @@ def verify_az_vtpm(
             "trust bundle carries no allowed_vtpm_pcrs to approve the quoted PCRs"
         )
     if (
-        len(quoted_pcrs) != len(envelope.tpm_quote.pcrs_sha256_hex)
+        len(quote.pcr_indices) != len(envelope.tpm_quote.pcrs_sha256_hex)
         or set(policy) != set(quoted_pcrs)
         or any(quoted_pcrs[i].lower() not in allowed for i, allowed in policy.items())
     ):

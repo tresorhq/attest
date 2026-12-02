@@ -7,6 +7,7 @@ verifier code paths run end-to-end without any vendor evidence.
 from __future__ import annotations
 
 import base64
+import dataclasses
 import hashlib
 import json
 import struct
@@ -18,6 +19,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519, padding, rsa
 from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 
+import attest._az_vtpm as az_vtpm_module
 from attest import (
     AKBindingMismatchError,
     EnvelopeAzVTPM,
@@ -305,6 +307,25 @@ def test_verify_az_vtpm_rejects_unapproved_pcrs(
             EnvelopeAzVTPM.from_dict(az.envelope_dict),
             bundle.jws,
             bundle.release_root_pubkey,
+            az.spki_bytes,
+        )
+
+
+def test_verify_az_vtpm_rejects_selected_pcr_missing_from_envelope(
+    az: AzFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The quote selects a fourth PCR that neither the envelope nor the policy carries.
+    real = az_vtpm_module.parse_tpms_attest
+
+    def with_extra_selection(buf: bytes):  # type: ignore[no-untyped-def]
+        return dataclasses.replace(real(buf), pcr_indices=(0, 1, 2, 7))
+
+    monkeypatch.setattr(az_vtpm_module, "parse_tpms_attest", with_extra_selection)
+    with pytest.raises(TPMQuotePCRPolicyMismatchError):
+        verify_az_vtpm(
+            EnvelopeAzVTPM.from_dict(az.envelope_dict),
+            az.bundle.jws,
+            az.bundle.release_root_pubkey,
             az.spki_bytes,
         )
 
