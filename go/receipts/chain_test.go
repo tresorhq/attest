@@ -208,6 +208,9 @@ func TestVerifierChainFailures(t *testing.T) {
 		{"negative iat", func(_ *testing.T, _ *chain, r *RouterReceipt) {
 			r.IAT = -1
 		}, CheckPayload},
+		{"no issuance time", func(_ *testing.T, _ *chain, r *RouterReceipt) {
+			r.IAT = 0
+		}, CheckTrustBundle},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -369,6 +372,11 @@ func TestVerifierEmbeddedRouterReceiptMustBeTheReferencedRouterReceipt(t *testin
 			foreign := newChain(t, "router")
 			r.RouterReceipt = foreign.sign(t, foreign.routerReceipt(t)).JWS
 		},
+		"signed by a key the bundle does not list": func(r *MessageReceipt) {
+			unlisted, _ := genTestKey(t)
+			payload, _ := json.Marshal(router.routerReceipt(t))
+			r.RouterReceipt = signTestJWS(t, unlisted, "unlisted-key", payload)
+		},
 	} {
 		receipt := message()
 		mutate(receipt)
@@ -378,11 +386,21 @@ func TestVerifierEmbeddedRouterReceiptMustBeTheReferencedRouterReceipt(t *testin
 		}
 	}
 
+	// An embedded receipt that could not be fully checked is not a pass.
+	partial := message()
+	incomplete := router.routerReceipt(t)
+	incomplete.RouterAttestation.Measurement = ""
+	partial.RouterReceipt = router.sign(t, incomplete).JWS
+	result, err := v.VerifyEnvelope(context.Background(), orchestrator.sign(t, partial))
+	if err != nil || checkByName(t, result, CheckRouterReceipt).Status != CheckSkipped {
+		t.Fatalf("partial embedded receipt: err = %v, checks = %+v; want a skipped router receipt check", err, result)
+	}
+
 	// A message receipt with no router evidence and no steps passes only
 	// when skipped checks are tolerated.
 	bare := message()
 	bare.RouterReceipt = ""
-	result, err := v.VerifyEnvelope(context.Background(), orchestrator.sign(t, bare))
+	result, err = v.VerifyEnvelope(context.Background(), orchestrator.sign(t, bare))
 	if err != nil {
 		t.Fatalf("lenient VerifyEnvelope: %v", err)
 	}

@@ -139,8 +139,12 @@ func (v *Verifier) checkHop(h hop, issuedAt time.Time) (*attest.TrustBundle, []C
 		return nil, checks
 	}
 	bundle, err := attest.VerifyTrustBundle(h.bundleJWS, root)
-	if err == nil && !issuedAt.IsZero() {
-		err = bundle.ValidAt(issuedAt, v.clockSkew())
+	if err == nil {
+		if issuedAt.IsZero() {
+			err = errors.New("the receipt states no issuance time to check the bundle's validity against")
+		} else {
+			err = bundle.ValidAt(issuedAt, v.clockSkew())
+		}
 	}
 	if err == nil && h.workload != "" && bundle.Workload != h.workload {
 		err = fmt.Errorf("bundle is for workload %q, receipt claims %q", bundle.Workload, h.workload)
@@ -395,6 +399,16 @@ func (v *Verifier) embeddedRouterReceiptCheck(ctx context.Context, jws, expected
 		c.Status, c.Detail = CheckSkipped, "its trust bundle does not list the key that signed it"
 	case err != nil:
 		c.Detail = err.Error()
+	case countStatus(result.Checks, CheckSkipped) > 0:
+		// The embedded receipt may be the only router evidence, so checks
+		// it could not perform must stay visible on the outer receipt.
+		var skipped []string
+		for _, inner := range result.Checks {
+			if inner.Status == CheckSkipped {
+				skipped = append(skipped, inner.Name)
+			}
+		}
+		c.Status, c.Detail = CheckSkipped, fmt.Sprintf("%q is validly signed by %q, but these checks could not be performed on it: %s", router.JTI, result.KeyID, strings.Join(skipped, ", "))
 	default:
 		c.Status, c.Detail = CheckPassed, fmt.Sprintf("%q signed by %q, %d checks passed", router.JTI, result.KeyID, countStatus(result.Checks, CheckPassed))
 	}

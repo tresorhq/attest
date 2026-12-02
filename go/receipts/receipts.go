@@ -821,9 +821,15 @@ func (v *Verifier) signingKey(ctx context.Context, kid string, bundle *attest.Tr
 		pub, err := v.resolveKey(ctx, kid)
 		return pub, "JWKS", err
 	}
-	if listed := bundleReceiptKeys(bundle).FindKey(kid); listed != nil {
+	keys := bundleReceiptKeys(bundle)
+	if listed := keys.FindKey(kid); listed != nil {
 		pub, err := listed.PublicKey()
 		return pub, "trust bundle", err
+	}
+	if len(keys.Keys) > 0 {
+		// The bundle names the keys allowed to sign receipts and this one
+		// is not among them. That is a failure, not missing key material.
+		return nil, "", &CheckError{Check: Check{Name: CheckSigningKey, Status: CheckFailed, Detail: fmt.Sprintf("key %q is not among the receipt keys of trust bundle version %d", kid, bundle.Version)}}
 	}
 	return nil, "", ErrNoVerificationKey
 }
