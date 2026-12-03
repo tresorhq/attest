@@ -465,6 +465,13 @@ func TestVerifierRouterAttestationReceipt(t *testing.T) {
 		CheckPayload:     func(r *RouterAttestationReceipt) { r.RouterAttestation = nil },
 		CheckAttestation: func(r *RouterAttestationReceipt) { r.RouterAttestation.Verified = false },
 	} {
+		if name == CheckPayload {
+			wrongType := sample()
+			wrongType.ReceiptType = "message"
+			if errs := ValidateReceipt(wrongType, ValidateOptions{}); len(errs) == 0 || errs[0].Field != "receipt_type" {
+				t.Errorf("a wrong receipt_type must be rejected, got %v", errs)
+			}
+		}
 		receipt := sample()
 		mutate(receipt)
 		lenient := NewVerifier(WithReleaseRoot(c.rootPub))

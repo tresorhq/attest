@@ -587,6 +587,9 @@ func ValidateReceipt(receipt any, opts ValidateOptions) []ValidationError {
 		} else {
 			issuedAt = time.Unix(r.IAT, 0).UTC().Format(time.RFC3339)
 		}
+		if r.ReceiptType != ReceiptTypeRouterAttestation {
+			add("receipt_type", fmt.Sprintf("invalid value %q", r.ReceiptType))
+		}
 		if r.RouterAttestation == nil {
 			add("router_attestation", "required field is empty")
 		} else {
