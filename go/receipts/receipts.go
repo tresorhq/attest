@@ -217,6 +217,9 @@ type AttestationInfo struct {
 type JWSEnvelope struct {
 	JWS     string          `json:"jws"`
 	Payload json.RawMessage `json:"payload"`
+	// ID is the receipt id the API returned the receipt under, when known.
+	// A router receipt's jti must equal it.
+	ID string `json:"id,omitempty"`
 }
 
 // JWK is an EC P-256 JSON Web Key.
@@ -481,6 +484,12 @@ type ValidateOptions struct {
 	// ClockSkew is the maximum allowed clock drift for timestamp validation.
 	// Defaults to 60 seconds if zero.
 	ClockSkew time.Duration
+
+	// RequireFresh rejects a receipt whose expires_at has passed. By default
+	// a receipt is verified as of when it was issued, so a saved receipt
+	// stays verifiable: expires_at states how long the attestation it relied
+	// on was considered fresh, not how long the receipt remains true.
+	RequireFresh bool
 }
 
 // ValidateReceipt checks receipt fields for consistency and freshness.
@@ -609,12 +618,15 @@ func ValidateReceipt(receipt any, opts ValidateOptions) []ValidationError {
 	}
 
 	// Timestamps.
+	var issued time.Time
 	if issuedAt == "" {
 		add("issued_at", "required field is empty")
 	} else if t, err := time.Parse(time.RFC3339, issuedAt); err != nil {
 		add("issued_at", fmt.Sprintf("invalid RFC 3339: %v", err))
 	} else if t.After(now.Add(skew)) {
 		add("issued_at", "timestamp is in the future")
+	} else {
+		issued = t
 	}
 
 	if expiresAt == "" {
@@ -623,7 +635,9 @@ func ValidateReceipt(receipt any, opts ValidateOptions) []ValidationError {
 		}
 	} else if t, err := time.Parse(time.RFC3339, expiresAt); err != nil {
 		add("expires_at", fmt.Sprintf("invalid RFC 3339: %v", err))
-	} else if t.Before(now.Add(-skew)) {
+	} else if !issued.IsZero() && t.Before(issued) {
+		add("expires_at", "is before issued_at")
+	} else if opts.RequireFresh && t.Before(now.Add(-skew)) {
 		add("expires_at", "receipt has expired")
 	}
 
@@ -743,7 +757,7 @@ func (v *Verifier) VerifyEnvelope(ctx context.Context, envelope *JWSEnvelope) (*
 		// bundle that failed verification is the actual cause.
 		if errors.Is(err, ErrNoVerificationKey) {
 			for _, c := range hopChecks {
-				if c.Status == CheckFailed {
+				if c.Name == CheckTrustBundle && c.Status == CheckFailed {
 					return nil, &CheckError{Check: c}
 				}
 			}
@@ -774,9 +788,9 @@ func (v *Verifier) VerifyEnvelope(ctx context.Context, envelope *JWSEnvelope) (*
 		signingKeyCheck(bundle, kid, pub),
 	)
 
-	fieldErrs := append(ValidateReceipt(receipt, v.opts), consistencyErrors(receipt)...)
+	fieldErrs := append(ValidateReceipt(receipt, v.opts), consistencyErrors(receipt, kid, envelope.ID)...)
 	if len(fieldErrs) == 0 {
-		result.Checks = append(result.Checks, Check{Name: CheckPayload, Status: CheckPassed, Detail: "required fields present, timestamps valid"})
+		result.Checks = append(result.Checks, Check{Name: CheckPayload, Status: CheckPassed, Detail: "required fields present, " + timestampNote(receipt, v.opts.Now)})
 	} else {
 		parts := make([]string, len(fieldErrs))
 		for i, e := range fieldErrs {

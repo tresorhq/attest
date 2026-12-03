@@ -279,6 +279,13 @@ func TestVerifierNeedsAKeySource(t *testing.T) {
 		t.Fatalf("err = %v, want ErrNoVerificationKey", err)
 	}
 
+	// Another failed check must not mask the missing key.
+	unlisted := c.routerReceipt(t)
+	unlisted.RouterAttestation.Measurement = strings.Repeat("00", 48)
+	if _, err := NewVerifier(WithReleaseRoot(c.rootPub)).VerifyEnvelope(context.Background(), c.sign(t, unlisted)); !errors.Is(err, ErrNoVerificationKey) {
+		t.Fatalf("err = %v, want ErrNoVerificationKey", err)
+	}
+
 	// A bundle that fails verification is reported as that, not as a
 	// missing key, so callers cannot mistake it for absent evidence.
 	otherRoot, _, _ := ed25519.GenerateKey(rand.Reader)
@@ -408,5 +415,26 @@ func TestVerifierEmbeddedRouterReceiptMustBeTheReferencedRouterReceipt(t *testin
 		if got := checkByName(t, result, name).Status; got != CheckSkipped {
 			t.Errorf("%s = %s, want skipped", name, got)
 		}
+	}
+}
+
+func TestVerifierRouterReceiptIdentityConsistency(t *testing.T) {
+	c := newChain(t, "router")
+	v := NewVerifier(WithReleaseRoot(c.rootPub))
+
+	receipt := c.routerReceipt(t)
+	env := c.sign(t, receipt)
+	env.ID = "rec_other"
+	if result, err := v.VerifyEnvelope(context.Background(), env); err == nil || checkByName(t, result, CheckPayload).Status != CheckFailed {
+		t.Fatalf("a receipt returned under another id must fail the payload check, err = %v", err)
+	}
+	env.ID = receipt.JTI
+	if _, err := v.VerifyEnvelope(context.Background(), env); err != nil {
+		t.Fatalf("matching id: %v", err)
+	}
+
+	receipt.ReceiptSignature = &SignatureInfo{Kid: "another-key"}
+	if result, err := v.VerifyEnvelope(context.Background(), c.sign(t, receipt)); err == nil || checkByName(t, result, CheckPayload).Status != CheckFailed {
+		t.Fatalf("a recorded kid that differs from the signing key must fail, err = %v", err)
 	}
 }
