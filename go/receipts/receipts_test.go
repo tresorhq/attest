@@ -474,21 +474,33 @@ func TestValidateRouterReceiptMeasurementMismatch(t *testing.T) {
 	}
 }
 
-func TestValidateReceiptExpired(t *testing.T) {
-	r := testModelReceipt()
-	past := time.Now().Add(-10 * time.Minute).UTC()
-	r.IssuedAt = past.Format(time.RFC3339)
-	r.ExpiresAt = past.Add(time.Minute).Format(time.RFC3339)
+func TestValidateReceiptExpiry(t *testing.T) {
+	past := time.Now().Add(-48 * time.Hour).UTC()
+	saved := testModelReceipt()
+	saved.IssuedAt = past.Format(time.RFC3339)
+	saved.ExpiresAt = past.Add(15 * time.Minute).Format(time.RFC3339)
 
-	errs := ValidateReceipt(&r, ValidateOptions{})
-	found := false
-	for _, e := range errs {
-		if e.Field == "expires_at" {
-			found = true
+	hasExpiryError := func(r ModelReceipt, opts ValidateOptions) bool {
+		for _, e := range ValidateReceipt(&r, opts) {
+			if e.Field == "expires_at" {
+				return true
+			}
 		}
+		return false
 	}
-	if !found {
-		t.Fatalf("expected expires_at error, got %v", errs)
+
+	// A receipt saved two days ago is verified as of its issuance.
+	if hasExpiryError(saved, ValidateOptions{}) {
+		t.Error("a saved receipt past expires_at must verify by default")
+	}
+	if !hasExpiryError(saved, ValidateOptions{RequireFresh: true}) {
+		t.Error("RequireFresh must reject a receipt past expires_at")
+	}
+
+	inverted := saved
+	inverted.ExpiresAt = past.Add(-time.Minute).Format(time.RFC3339)
+	if !hasExpiryError(inverted, ValidateOptions{}) {
+		t.Error("expires_at before issued_at must be rejected")
 	}
 }
 

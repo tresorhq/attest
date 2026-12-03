@@ -100,6 +100,7 @@ func cmdReceipt(args []string, stdout, stderr io.Writer) int {
 	jwksURL := fs.String("jwks-url", "", "JWKS endpoint URL; default: use the receipt key listed in the receipt's trust bundle")
 	rootKeyPath := fs.String("release-root", "", "Path to release root Ed25519 public key (raw 32 bytes, hex or PEM); default: the key built into this binary")
 	strict := fs.Bool("strict", false, "Fail when a check cannot be performed because the receipt lacks the material for it")
+	fresh := fs.Bool("fresh", false, "Fail when the receipt's expires_at has passed; by default a receipt is verified as of when it was issued")
 	measurement := fs.String("measurement", "", "Expected enclave measurement (optional)")
 	policyHash := fs.String("policy-hash", "", "Expected policy hash (optional)")
 	clockSkew := fs.Duration("clock-skew", 2*time.Minute, "Allowed clock skew")
@@ -148,6 +149,9 @@ func cmdReceipt(args []string, stdout, stderr io.Writer) int {
 	if *strict {
 		opts = append(opts, receipts.WithStrict())
 	}
+	if *fresh {
+		opts = append(opts, receipts.WithRequireFresh())
+	}
 	if *measurement != "" {
 		opts = append(opts, receipts.WithExpectedMeasurement(*measurement))
 	}
@@ -177,6 +181,9 @@ func cmdReceipt(args []string, stdout, stderr io.Writer) int {
 	}
 	if err != nil {
 		fmt.Fprintf(stderr, "FAIL: %v\n", err)
+		if errors.Is(err, receipts.ErrNoVerificationKey) && *jwksURL == "" {
+			fmt.Fprintln(stderr, "hint: pass --jwks-url with the endpoint's key set, e.g. https://<api-host>/.well-known/jwks.json")
+		}
 		return 1
 	}
 	if !*jsonOutput {
@@ -227,13 +234,14 @@ func normalizeReceiptInput(data []byte) ([]byte, error) {
 	var object struct {
 		JWS     string `json:"jws"`
 		Receipt string `json:"receipt"`
+		ID      string `json:"id"`
 	}
 	if err := json.Unmarshal(trimmed, &object); err == nil {
 		switch {
 		case object.JWS != "":
 			return trimmed, nil
 		case object.Receipt != "":
-			return json.Marshal(map[string]string{"jws": object.Receipt})
+			return json.Marshal(map[string]string{"jws": object.Receipt, "id": object.ID})
 		}
 	}
 

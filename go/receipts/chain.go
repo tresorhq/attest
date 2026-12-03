@@ -72,6 +72,13 @@ func WithReleaseRoot(pub ed25519.PublicKey) Option {
 	return func(v *Verifier) { v.releaseRoot = pub }
 }
 
+// WithRequireFresh rejects a receipt whose expires_at has passed. Use it when
+// a receipt is checked at the moment it is issued. Without it a receipt is
+// verified as of its issuance, so a saved receipt stays verifiable.
+func WithRequireFresh() Option {
+	return func(v *Verifier) { v.opts.RequireFresh = true }
+}
+
 // WithStrict makes verification fail when any check could not be performed,
 // for example because the receipt carries no measurement or its trust
 // bundle lists no receipt keys.
@@ -293,14 +300,49 @@ func looseAttestation(v any, fallbackProvider string) (present, verified bool, p
 	return true, verified, provider
 }
 
+// timestampNote describes when the receipt was issued and, for receipts that
+// carry expires_at, whether the attestation they relied on is still fresh.
+func timestampNote(receipt any, now time.Time) string {
+	if now.IsZero() {
+		now = time.Now()
+	}
+	var issuedAt, expiresAt string
+	switch r := receipt.(type) {
+	case *ModelReceipt:
+		issuedAt, expiresAt = r.IssuedAt, r.ExpiresAt
+	case *MessageReceipt:
+		issuedAt, expiresAt = r.IssuedAt, r.ExpiresAt
+	case *RouterReceipt:
+		return "issued " + time.Unix(r.IAT, 0).UTC().Format(time.RFC3339)
+	}
+	note := "issued " + issuedAt
+	if t, err := time.Parse(time.RFC3339, expiresAt); err == nil {
+		if t.Before(now) {
+			note += fmt.Sprintf(", verified as of issuance (its attestation freshness window ended %s)", expiresAt)
+		} else {
+			note += ", attestation fresh until " + expiresAt
+		}
+	}
+	return note
+}
+
 // consistencyErrors checks claims that the receipt states twice.
-func consistencyErrors(receipt any) []ValidationError {
+func consistencyErrors(receipt any, kid, envelopeID string) []ValidationError {
 	var (
 		attestation any
 		measurement string
 		policyHash  string
 	)
 	switch r := receipt.(type) {
+	case *RouterReceipt:
+		var errs []ValidationError
+		if envelopeID != "" && r.JTI != envelopeID {
+			errs = append(errs, ValidationError{Field: "jti", Message: fmt.Sprintf("%q differs from the receipt id %q it was returned under", r.JTI, envelopeID)})
+		}
+		if s := r.ReceiptSignature; s != nil && s.Kid != "" && s.Kid != kid {
+			errs = append(errs, ValidationError{Field: "receipt_signature.kid", Message: fmt.Sprintf("%q differs from the key %q that signed the receipt", s.Kid, kid)})
+		}
+		return errs
 	case *ModelReceipt:
 		attestation, measurement, policyHash = r.TresorAttestation, r.EnclaveMeasurement, r.PolicyHash
 	case *MessageReceipt:
@@ -328,7 +370,15 @@ func (v *Verifier) messageChecks(ctx context.Context, r *MessageReceipt, issuedA
 	var checks []Check
 	switch {
 	case r.RouterAttestation != nil:
+		// This block is the issuing workload's record of the router hop: the
+		// router did not sign it. The checks prove which router build was
+		// recorded, and that the build is release-approved.
 		_, hopChecks := v.checkHop(attestationHop("router ", r.RouterAttestation), issuedAt)
+		for i := range hopChecks {
+			if hopChecks[i].Status == CheckPassed {
+				hopChecks[i].Detail += " (router hop as recorded by the receipt's signer)"
+			}
+		}
 		checks = append(checks, hopChecks...)
 	case r.RouterReceipt == "":
 		// Neither source of router evidence: report the hop as unverified

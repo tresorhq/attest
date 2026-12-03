@@ -218,7 +218,7 @@ func TestRunReceiptAcceptsRouterReceiptInferenceAttestation(t *testing.T) {
 	defer jwksServer.Close()
 
 	apiResponse, err := json.Marshal(map[string]string{
-		"id":      "rec_test_router_123",
+		"id":      "rec_router_123",
 		"receipt": jws,
 	})
 	if err != nil {
