@@ -204,6 +204,15 @@ func issuerHop(receipt any) (hop, time.Time) {
 			return hop{}, t
 		}
 		return attestationHop("", r.RouterAttestation), t
+	case *RouterAttestationReceipt:
+		var t time.Time
+		if r.IAT != 0 {
+			t = time.Unix(r.IAT, 0).UTC()
+		}
+		if r.RouterAttestation == nil {
+			return hop{}, t
+		}
+		return attestationHop("", r.RouterAttestation), t
 	}
 	return hop{}, time.Time{}
 }
@@ -314,6 +323,8 @@ func timestampNote(receipt any, now time.Time) string {
 		issuedAt, expiresAt = r.IssuedAt, r.ExpiresAt
 	case *RouterReceipt:
 		return "issued " + time.Unix(r.IAT, 0).UTC().Format(time.RFC3339)
+	case *RouterAttestationReceipt:
+		return "issued " + time.Unix(r.IAT, 0).UTC().Format(time.RFC3339) + "; this is the router's sample receipt, not evidence about a request"
 	}
 	note := "issued " + issuedAt
 	if t, err := time.Parse(time.RFC3339, expiresAt); err == nil {
@@ -334,6 +345,11 @@ func consistencyErrors(receipt any, kid, envelopeID string) []ValidationError {
 		policyHash  string
 	)
 	switch r := receipt.(type) {
+	case *RouterAttestationReceipt:
+		if s := r.ReceiptSignature; s != nil && s.Kid != "" && s.Kid != kid {
+			return []ValidationError{{Field: "receipt_signature.kid", Message: fmt.Sprintf("%q differs from the key %q that signed the receipt", s.Kid, kid)}}
+		}
+		return nil
 	case *RouterReceipt:
 		var errs []ValidationError
 		if envelopeID != "" && r.JTI != envelopeID {

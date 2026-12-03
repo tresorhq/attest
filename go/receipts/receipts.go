@@ -56,6 +56,10 @@ const (
 	// ReceiptTypeRouter is reported for inference API receipts. Their payload
 	// has no receipt_type field; they are recognised by their shape.
 	ReceiptTypeRouter = "router"
+	// ReceiptTypeRouterAttestation is the router's sample receipt, served
+	// without credentials at GET /verify/receipt. It carries the router's
+	// attestation block and nothing about any request.
+	ReceiptTypeRouterAttestation = "router_attestation"
 )
 
 // ---------------------------------------------------------------------------
@@ -182,6 +186,17 @@ type RouterReceipt struct {
 	// ProviderAttestation is a legacy alias preserved so older router receipts
 	// still decode. New receipts should populate inference_attestation instead.
 	ProviderAttestation *AttestationInfo `json:"provider_attestation,omitempty"`
+}
+
+// RouterAttestationReceipt is the router's sample receipt: its own
+// attestation block, signed with the receipt key. It proves which router
+// build and measurement sign receipts at an endpoint; it is not evidence
+// about any request.
+type RouterAttestationReceipt struct {
+	ReceiptType       string           `json:"receipt_type"`
+	IAT               int64            `json:"iat"`
+	ReceiptSignature  *SignatureInfo   `json:"receipt_signature,omitempty"`
+	RouterAttestation *AttestationInfo `json:"router_attestation"`
 }
 
 // SignatureInfo captures issuance-time signature state embedded in router
@@ -415,6 +430,12 @@ func ParseReceipt(data []byte) (any, error) {
 			return nil, fmt.Errorf("receipts: parse message receipt: %w", err)
 		}
 		return &r, nil
+	case ReceiptTypeRouterAttestation:
+		var r RouterAttestationReceipt
+		if err := json.Unmarshal(data, &r); err != nil {
+			return nil, fmt.Errorf("receipts: parse router attestation receipt: %w", err)
+		}
+		return &r, nil
 	case "":
 		if r, ok, err := parseRouterReceipt(data); err != nil {
 			return nil, err
@@ -554,6 +575,22 @@ func ValidateReceipt(receipt any, opts ValidateOptions) []ValidationError {
 		}
 		if r.ResponseDigest == "" {
 			add("response_digest", "required field is empty")
+		}
+	case *RouterAttestationReceipt:
+		receiptType = ReceiptTypeMessage
+		requireMeasurement = false
+		requireSchema = false
+		requirePolicyHash = false
+		requireExpiry = false
+		if r.IAT <= 0 {
+			add("iat", "must be a positive Unix timestamp")
+		} else {
+			issuedAt = time.Unix(r.IAT, 0).UTC().Format(time.RFC3339)
+		}
+		if r.RouterAttestation == nil {
+			add("router_attestation", "required field is empty")
+		} else {
+			enclaveMeasurement = r.RouterAttestation.Measurement
 		}
 	case *RouterReceipt:
 		receiptType = ReceiptTypeMessage
@@ -781,6 +818,8 @@ func (v *Verifier) VerifyEnvelope(ctx context.Context, envelope *JWSEnvelope) (*
 		result.ReceiptType = ReceiptTypeMessage
 	case *RouterReceipt:
 		result.ReceiptType = ReceiptTypeRouter
+	case *RouterAttestationReceipt:
+		result.ReceiptType = ReceiptTypeRouterAttestation
 	}
 
 	result.Checks = append(result.Checks,
@@ -800,7 +839,11 @@ func (v *Verifier) VerifyEnvelope(ctx context.Context, envelope *JWSEnvelope) (*
 	}
 
 	result.Checks = append(result.Checks, hopChecks...)
-	result.Checks = append(result.Checks, inferenceCheck(receipt))
+	// A router attestation receipt is about the router alone; it has no
+	// upstream hop to report on.
+	if _, ok := receipt.(*RouterAttestationReceipt); !ok {
+		result.Checks = append(result.Checks, inferenceCheck(receipt))
+	}
 	if m, ok := receipt.(*MessageReceipt); ok {
 		_, issuedAt := issuerHop(receipt)
 		result.Checks = append(result.Checks, v.messageChecks(ctx, m, issuedAt)...)

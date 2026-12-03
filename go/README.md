@@ -61,6 +61,10 @@ tresor-verify receipt receipt.json
 tresor-verify receipt --strict \
   --jwks-url https://api.example.com/.well-known/jwks.json receipt.json
 
+# Check the router's sample receipt: which key, build and measurement sign
+# receipts at this endpoint. Needs no API key.
+tresor-verify receipt --strict https://api.example.com/verify/receipt
+
 # List an endpoint's receipt signing keys.
 tresor-verify jwks https://api.example.com/.well-known/jwks.json
 ```

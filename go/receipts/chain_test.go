@@ -438,3 +438,55 @@ func TestVerifierRouterReceiptIdentityConsistency(t *testing.T) {
 		t.Fatalf("a recorded kid that differs from the signing key must fail, err = %v", err)
 	}
 }
+
+func TestVerifierRouterAttestationReceipt(t *testing.T) {
+	c := newChain(t, "router")
+	sample := func() *RouterAttestationReceipt {
+		return &RouterAttestationReceipt{
+			ReceiptType:       ReceiptTypeRouterAttestation,
+			IAT:               time.Now().Unix(),
+			ReceiptSignature:  &SignatureInfo{Kid: c.jwk.Kid},
+			RouterAttestation: c.routerReceipt(t).RouterAttestation,
+		}
+	}
+	v := NewVerifier(WithReleaseRoot(c.rootPub), WithStrict())
+
+	// Fully verifiable offline, strict included: no upstream hop is expected.
+	result, err := v.VerifyEnvelope(context.Background(), c.sign(t, sample()))
+	if err != nil {
+		t.Fatalf("VerifyEnvelope: %v", err)
+	}
+	if result.ReceiptType != ReceiptTypeRouterAttestation || len(result.Checks) != 6 {
+		t.Fatalf("type %q, checks %+v", result.ReceiptType, result.Checks)
+	}
+
+	for name, mutate := range map[string]func(*RouterAttestationReceipt){
+		CheckMeasurement: func(r *RouterAttestationReceipt) { r.RouterAttestation.Measurement = strings.Repeat("00", 48) },
+		CheckPayload:     func(r *RouterAttestationReceipt) { r.RouterAttestation = nil },
+		CheckAttestation: func(r *RouterAttestationReceipt) { r.RouterAttestation.Verified = false },
+	} {
+		receipt := sample()
+		mutate(receipt)
+		lenient := NewVerifier(WithReleaseRoot(c.rootPub))
+		lenient.SetJWKS(&JWKS{Keys: []JWK{*c.jwk}})
+		result, err := lenient.VerifyEnvelope(context.Background(), c.sign(t, receipt))
+		if err == nil || result == nil || checkByName(t, result, name).Status != CheckFailed {
+			t.Errorf("%s: err = %v, want that check to fail", name, err)
+		}
+	}
+
+	// It cannot stand in for the router receipt of a request.
+	orchestrator := newChain(t, "orchestrator")
+	c.rootPub, c.rootPriv = orchestrator.rootPub, orchestrator.rootPriv
+	m := testMessageReceipt()
+	m.EnclaveMeasurement = chainMeasurement
+	m.Workload = "orchestrator"
+	m.WorkloadIdentityTag = orchestrator.tag
+	m.WorkloadIdentityManifestJWS = orchestrator.manifestJWS
+	m.TrustBundleJWS = orchestrator.bundleJWS(t)
+	m.RouterReceipt = c.sign(t, sample()).JWS
+	result, err = NewVerifier(WithReleaseRoot(orchestrator.rootPub)).VerifyEnvelope(context.Background(), orchestrator.sign(t, &m))
+	if err == nil || checkByName(t, result, CheckRouterReceipt).Status != CheckFailed {
+		t.Fatalf("an attestation receipt embedded as a router receipt must fail, err = %v", err)
+	}
+}
