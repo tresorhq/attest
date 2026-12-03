@@ -1,0 +1,10 @@
+{
+  "bundle_valid_until": "2126-11-08T10:14:14.289961Z",
+  "bundle_version": 1,
+  "measurement": "abababababababababababababababababababababababababababababababababababababababababababababababab",
+  "now": "2026-12-02T10:14:14Z",
+  "tls_spki_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+  "workload_identity_tag": "3f852f76dc58e5cf5d332aeb07b4f5d4ef62d29213bb6b6012adc53a9a31bf5a",
+  "workload_manifest_version": "v1.42.3",
+  "workload_manifest_workload": "router"
+}

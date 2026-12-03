@@ -1,0 +1,23 @@
+# Go
+go.work
+go.sum.backup
+*.test
+*.out
+/conformance/mock-workload
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+dist/
+build/
+
+# Node / TS
+node_modules/
+*.tsbuildinfo
+
+# Editors
+.vscode/
+.idea/
+.DS_Store
