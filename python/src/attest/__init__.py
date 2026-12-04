@@ -118,7 +118,7 @@ def verify_envelope_json(
         f"(supported: {ENVELOPE_SCHEMA_V1!r}, {ENVELOPE_SCHEMA_V1_AZ_VTPM!r})"
     )
 
-__version__ = "1.0.0rc1"
+__version__ = "1.0.0rc2"
 
 __all__ = [
     "ENVELOPE_SCHEMA_V1",
