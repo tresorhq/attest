@@ -13,7 +13,7 @@ jobs:
       url: https://www.npmjs.com/package/@tresorhq/attest
     permissions:
       contents: read
-      id-token: write # npm provenance via GitHub OIDC
+      id-token: write # npm trusted publishing + provenance via GitHub OIDC
     defaults:
       run:
         working-directory: typescript
@@ -24,16 +24,20 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
-          registry-url: "https://registry.npmjs.org"
           cache: npm
           cache-dependency-path: typescript/package-lock.json
+      # npm >= 11.15 is required for `npm stage publish`, and >= 11.5.1 for
+      # OIDC trusted publishing; the npm bundled with Node 22 is older.
+      - name: Update npm CLI
+        run: npm install -g npm@11
       - name: Install
         run: npm ci
       - name: Test
         run: npm test
       - name: Build
         run: npm run build
-      - name: Publish to npm
-        run: npm publish --access public --provenance
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - name: Stage package on npm
+        # Authenticates with the GitHub OIDC token; no NPM_TOKEN secret is used
+        # and nothing is added to the registry until a maintainer approves the
+        # staged version with 2FA (see RELEASING.md).
+        run: npm stage publish --access public --provenance

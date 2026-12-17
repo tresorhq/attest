@@ -4,6 +4,9 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+overrides:
+  '@peculiar/utils': ^4.1.1
+
 importers:
 
   .:
@@ -165,8 +168,9 @@ packages:
     resolution: {integrity: sha512-SXU4/X6B3FquqQAN6ARI0bFDUV7+L1WlvPEPMKzEMkstd2D7UyM0r93fv241+OjdhqAKYGx5MvV3gzZMAp0APA==}
     engines: {node: '>=14'}
 
-  '@peculiar/utils@2.0.3':
-    resolution: {integrity: sha512-+oL3HPFRIZ1St2K50lWCXiioIgSoxzz7R1J3uF6neO2yl1sgmpgY6XXJH4BdpoDkMWznQTeYF6oWNDZLCdQ4eQ==}
+  '@peculiar/utils@4.1.1':
+    resolution: {integrity: sha512-Iw+pcp/fKEmKFhM3GCBXWBnfI/KvgZiAnquogvkQf+ExvrVSaj6H0Exa3nU0LgyNRpgnOFyFFpm4T2jAcvbJ0Q==}
+    engines: {node: ^20.19.0 || >=22.12.0}
 
   '@peculiar/x509@1.14.3':
     resolution: {integrity: sha512-C2Xj8FZ0uHWeCXXqX5B4/gVFQmtSkiuOolzAgutjTfseNOHT3pUjljDZsTSxXFGgio54bCzVFqmEOUrIVk8RDA==}
@@ -1141,7 +1145,7 @@ snapshots:
 
   '@peculiar/asn1-schema@2.11.1':
     dependencies:
-      '@peculiar/utils': 2.0.3
+      '@peculiar/utils': 4.1.1
       asn1js: 3.1.0
       tslib: 2.9.1
 
@@ -1155,13 +1159,11 @@ snapshots:
   '@peculiar/asn1-x509@2.11.1':
     dependencies:
       '@peculiar/asn1-schema': 2.11.1
-      '@peculiar/utils': 2.0.3
+      '@peculiar/utils': 4.1.1
       asn1js: 3.1.0
       tslib: 2.9.1
 
-  '@peculiar/utils@2.0.3':
-    dependencies:
-      tslib: 2.9.1
+  '@peculiar/utils@4.1.1': {}
 
   '@peculiar/x509@1.14.3':
     dependencies:

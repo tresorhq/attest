@@ -103,9 +103,10 @@ PyPI via OIDC. Confirm the release on
 
 ## TypeScript (`typescript/v*`)
 
-npm publish uses GitHub OIDC for [npm provenance][provenance] plus an
-`NPM_TOKEN` secret in the repo for auth (until npm fully ships
-trusted-publishing).
+npm publishing is via [Trusted Publishing][npm-trusted] (OIDC, no API token
+in the repo) and is **staged**: the workflow uploads the tarball to the npm
+staging area, and a maintainer approves it with 2FA before it goes live.
+GitHub OIDC is also what signs the [npm provenance][provenance] statement.
 
 ```bash
 # 1. Bump the version.
@@ -127,17 +128,38 @@ git push origin main typescript/v0.X.Y
 ```
 
 The `typescript-publish.yml` workflow watches `typescript/v*` tags. It
-runs `npm ci`, `npm test`, `npm run build`, then `npm publish --access
-public --provenance`. Confirm the release on
+runs `npm ci`, `npm test`, `npm run build`, then `npm stage publish
+--access public --provenance`, which places the version in the npm
+staging area without publishing it.
+
+```bash
+# 4. Approve the staged version (2FA prompt).
+cd typescript
+npm stage list @tresorhq/attest     # find the stage-id for 0.X.Y
+npm stage view <stage-id>           # review what was staged
+npm stage approve <stage-id>        # publishes it
+```
+
+You can approve (or reject) the same staged version in the **Staged
+Packages** tab on npmjs.com instead. Confirm the release on
 <https://www.npmjs.com/package/@tresorhq/attest> (the **Provenance**
 badge should appear and link back to the workflow run).
 
-> **First-time setup.**
+> **First-time setup.** All of this is on the npm side; the repo needs no
+> secret. Package settings → **Trusted Publisher** → GitHub Actions:
 >
-> - Repo secret `NPM_TOKEN` = an npm automation token with publish
->   rights on the `@tresorhq` scope.
-> - GitHub environment `npm` exists with no secrets (only used for the
->   `environment.url` link).
+> - Organization: `tresorhq`
+> - Repository: `attest`
+> - Workflow filename: `typescript-publish.yml`
+> - Environment name: `npm`
+> - Leave the optional "allowed actions" additions (direct `npm publish`,
+>   `npm dist-tag`) **unchecked** so only staged publishes are accepted
+>   from CI.
+>
+> The GitHub environment `npm` still exists, but holds no secrets (only
+> used for the `environment.url` link). The old `NPM_TOKEN` repo secret
+> can be deleted. Both trusted and staged publishing need npm >= 11.15
+> and Node >= 22.14, which the workflow installs.
 
 ---
 
@@ -233,10 +255,14 @@ The trusted-publisher config on PyPI doesn't match the workflow file
 name, env name, or repo. Re-check: project must specify `tresorhq/attest`,
 workflow `python-publish.yml`, environment `pypi`.
 
-**npm publish fails with 403.**
-`NPM_TOKEN` is missing, expired, or doesn't have publish rights on
-`@tresorhq`. Generate a new automation token in the npm web UI under the
-`@tresorhq` org and update the repo secret.
+**npm stage publish fails with 403 / E404 / ENEEDAUTH.**
+The npm trusted publisher doesn't match the workflow. Re-check the
+package's **Trusted Publisher** settings: organization `tresorhq`,
+repository `attest`, workflow filename `typescript-publish.yml`
+(filename only, with the `.yml` extension), environment `npm`. Also
+confirm the job still has `permissions: id-token: write` and runs on a
+GitHub-hosted runner (self-hosted runners are not supported by trusted
+publishing).
 
 **`go list` returns 410.**
 Tag isn't pushed, or the tag prefix doesn't match `go/v*`. Confirm
@@ -251,4 +277,5 @@ version).
 
 [ceremony]: https://github.com/tresorhq/platform/blob/main/docs/release-root-ceremony.md
 [trusted]: https://docs.pypi.org/trusted-publishers/
+[npm-trusted]: https://docs.npmjs.com/trusted-publishers
 [provenance]: https://docs.npmjs.com/generating-provenance-statements
